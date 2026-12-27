@@ -62,7 +62,7 @@ not have these headers. Add them in the proxy if you prerender pages.
 The image runs as a user without privileges, on a base with no shell, and holds only the build
 output.
 
-Found a hole in the template? `.github/SECURITY.md` says how to report it.
+Found a hole in the template? Report it through a private advisory on GitHub, never in a public issue.
 
 ## Left to you
 

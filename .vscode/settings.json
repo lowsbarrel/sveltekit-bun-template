@@ -13,12 +13,10 @@
 	"search.exclude": {
 		"**/node_modules": true
 	},
-	"files.readonlyInclude": {
-		"apps/*/src/worker-configuration.d.ts": true
-	},
 	"files.eol": "\n",
-	"oxc.useExecPath": true,
-	"vitest.nodeExecutable": "bun",
+	"oxc.path.node": "bun",
+	"oxc.path.oxlint": "node_modules/oxlint/bin/oxlint",
+	"vitest.nodeExecutable": "~/.local/share/mise/shims/bun",
 	"vitest.nodeExecArgs": ["--bun"],
 	"emeraldwalk.runonsave": {
 		"commands": [
