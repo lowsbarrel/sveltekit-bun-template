@@ -27,7 +27,7 @@ export class AllowList {
 			.map((key) => ({
 				file: this.owner,
 				line: 0,
-				msg: `allow-list entry "${key}" suppresses nothing - delete it`
+				msg: `allow-list entry "${key}" suppresses nothing: delete it`
 			}));
 	}
 }

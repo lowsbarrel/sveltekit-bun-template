@@ -1,43 +1,35 @@
-# 0001 Hexagonal core with ports and adapters
+# 0001 Hexagonal core
 
 Status: accepted
 
 ## Context
 
-Use cases lived in `app/src/lib/server/<feature>/service.ts` next to Drizzle,
-better-auth and bindings. A service received `Ctx` (a Drizzle client) and queried
-tables directly, so a rule could not be tested without Postgres and workerd, and
-nothing stopped a service from reaching `env` from `cloudflare:workers`. Portability was checked
-after the fact by a CI job that built with `adapter-node`.
+In a SvelteKit app the easy place for a rule is the route that needs it. The rule then
+depends on a request, a client library and an environment variable. It cannot be tested
+without them, a second entry point (a job, a command, another app) copies it, and changing a
+provider means reading every route.
 
 ## Decision
 
-- **Use cases live in `packages/core`** (`@template/core`), one directory per
-  feature with fixed files: `domain.ts`, `ports.ts`, `validation.ts`,
-  `service.ts`. A use case is `fn(ports, actor, input: unknown)`; it parses,
-  authorizes and throws `AppError`.
-- **Core imports no infrastructure**: no Drizzle, better-auth, `cloudflare:*`,
-  `@sveltejs/kit`, `$app/*` or `#lib`. Errors, parsing and logging come from
-  `@template/errors`.
-- **Adapters live in `apps/web/src/lib/server/`**: `adapters/*` for SDKs and
-  bindings, `db/repositories/*` for Drizzle. `ports.ts` (`buildPorts(bindings, defer)`) is
-  the composition root; `container.ts` adds auth and origin to make `Ctx`.
-- **Routes are adapters**: `requireCtx`, `actorFromLocals`, one use case,
-  `failFrom` or `httpError`.
-- **dependency-cruiser enforces it** (`bun run check:deps`).
-
-## Alternatives
-
-| Option                              | Why not                                                             |
-| ----------------------------------- | ------------------------------------------------------------------- |
-| Keep services in the app with `Ctx` | Rules need a database to test; layering held only by review         |
-| `adapter-node` portability job      | Proves the build boots elsewhere, not that core is free of bindings |
-| A DI container                      | One `buildPorts` function wires everything with plain objects       |
+- **Use cases live in `packages/core`**, one directory per feature with fixed file names:
+  `domain.ts`, `ports.ts`, `validation.ts`, `service.ts`, `testing.ts`. A use case is
+  `fn(ports, input: unknown)`. It parses, decides, and calls ports.
+- **Core knows nothing outside itself.** It imports its own files, the pure part of
+  `@template/errors`, and zod in `validation.ts` only. No SvelteKit, no Bun, no SDK, no
+  `fetch`.
+- **Adapters implement ports** in `packages/adapters`, one directory per outside service.
+- **The app composes.** `apps/web/src/lib/server/container.ts` is the only place that joins
+  ports to adapters. A route calls one use case and answers.
+- **The rules are lists of what is allowed**, in `.dependency-cruiser.ts`, run by
+  `bun run check:deps`. A new package or dependency is refused in core until it is listed.
 
 ## Consequences
 
-- Rules and authorization are tested in the `node` Vitest project with fake
-  ports; workerd specs cover repositories and wiring.
-- The `adapter-node` build and the CI `portability` job are deleted.
-- Adding a feature touches core, a repository, `buildPorts` and a route
-  ([adding-features](../guides/adding-features.md)).
+- A use case is tested with in-memory ports, in milliseconds, with no server.
+- A second app or a worker reuses the use cases by composing its own container.
+- One feature touches more files than a route with everything in it. The generators
+  (`bun run feature:new`) write them, and the fixed names make them easy to find.
+- We refused a dependency injection library: one function that returns an object does the
+  same job and the compiler checks it.
+- We refused one `src/lib/server` folder per app instead of packages: only a package
+  boundary makes a forbidden import fail to resolve.

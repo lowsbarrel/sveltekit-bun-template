@@ -1,6 +1,5 @@
 import {
 	type Node,
-	type Report,
 	ELEMENTS,
 	attrValues,
 	findAttr,
@@ -15,34 +14,13 @@ import {
 	walk
 } from './ast';
 import { appImports, appRules } from './apps';
+import { attribute, dupeDirectives } from './attributes';
 import { formReset } from './forms';
-import type { Analysis } from './scope';
+import type { Context } from './scope';
 import { styleRules } from './style';
-
-export interface Context {
-	source: string;
-	root: Node;
-	parent: WeakMap<Node, Node>;
-	scope: Analysis;
-	report: Report;
-}
 
 const SPECIAL = new Set(['head', 'body', 'window', 'document', 'element', 'options']);
 const BUTTON_TYPES = new Set(['button', 'submit', 'reset']);
-const EVENT_BASES =
-	'copy cut paste compositionend compositionstart compositionupdate focus focusin focusout blur change beforeinput input reset submit invalid formdata load error beforetoggle toggle contentvisibilityautostatechange keydown keypress keyup abort canplay canplaythrough cuechange durationchange emptied encrypted ended loadeddata loadedmetadata loadstart pause play playing progress ratechange seeked seeking stalled suspend timeupdate volumechange waiting auxclick click contextmenu dblclick drag dragend dragenter dragexit dragleave dragover dragstart drop mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup select selectionchange selectstart touchcancel touchend touchmove touchstart gotpointercapture pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup lostpointercapture gamepadconnected gamepaddisconnected scroll scrollend resize wheel animationstart animationend animationiteration transitionstart transitionrun transitionend transitioncancel outrostart outroend introstart introend message messageerror visibilitychange beforematch cancel close fullscreenchange fullscreenerror';
-const NO_CAPTURE = new Set(['mouseenter', 'mouseleave', 'gamepadconnected', 'gamepaddisconnected']);
-const EVENT_NAMES = new Set(
-	EVENT_BASES.split(' ').flatMap((b) =>
-		NO_CAPTURE.has(b) ? [`on${b}`] : [`on${b}`, `on${b}capture`]
-	)
-);
-const HANDLER_PHRASE: Record<string, string> = {
-	ObjectExpression: 'object',
-	ArrayExpression: 'array',
-	ClassExpression: 'class',
-	TemplateLiteral: 'string value'
-};
 const TEXT_PHRASE: Record<string, string> = {
 	ObjectExpression: 'object',
 	ArrayExpression: 'array',
@@ -50,6 +28,17 @@ const TEXT_PHRASE: Record<string, string> = {
 	FunctionExpression: 'function',
 	ClassExpression: 'class'
 };
+const VALIDITY_GATE = new RegExp(
+	[
+		/!\s*(?:[\w$]+\??\.)*(?:\w*(?:Valid|Ready|Complete|Filled)|valid|ready|complete|filled|can[A-Z]\w*)\b/,
+		/\w*(?:[Ii]nvalid|[Ii]ncomplete|[Ee]mpty)/,
+		/\.trim\(\)/,
+		/(?<![!=])={2,3}\s*(?:''|"")|(?:''|"")\s*={2,3}/,
+		/\.length\s*(?:={2,3}\s*0|<\s*1)\b|!\s*[\w$.]+\.length\b/
+	]
+		.map((r) => r.source)
+		.join('|')
+);
 
 const splitBy = (op: string, n: Node): Node[] =>
 	n.type === 'LogicalExpression' && n['operator'] === op
@@ -88,62 +77,10 @@ function dupeElseIf(c: Context, node: Node) {
 			c.report(
 				'no-dupe-else-if-blocks',
 				cond.node,
-				'This branch can never execute. Its condition is a duplicate or covered by previous conditions in the `{#if}` / `{:else if}` chain.'
+				'This branch can never execute. Its condition is a duplicate or covered by previous conditions in the `{#if}` / `{:else if}` chain. Delete it or fix the condition.'
 			);
 			return;
 		}
-	}
-}
-
-function notFunctionHandler(c: Context, expr: Node | undefined) {
-	if (!expr) return;
-	const visited = new Set<Node>();
-	let root = expr;
-	while (root.type === 'Identifier' && !visited.has(root)) {
-		visited.add(root);
-		const v = c.scope.resolved.get(root);
-		const id = v?.ids.length === 1 ? v.ids[0] : undefined;
-		let decl = id && c.parent.get(id);
-		while (decl && /Pattern|Property|RestElement/.test(decl.type)) decl = c.parent.get(decl);
-		const init = decl?.type === 'VariableDeclarator' ? kid(decl, 'init') : undefined;
-		if (!decl || !init || c.parent.get(decl)?.['kind'] !== 'const') break;
-		root = init;
-	}
-	const value = root['value'];
-	const literal =
-		'regex' in root
-			? 'regex value'
-			: 'bigint' in root
-				? 'bigint value'
-				: value === null
-					? undefined
-					: `${typeof value} value`;
-	const phrase = root.type === 'Literal' ? literal : HANDLER_PHRASE[root.type];
-	if (phrase) c.report('no-not-function-handler', expr, `Unexpected ${phrase} in event handler.`);
-}
-
-function dupeDirectives(c: Context, el: Node, type: string, rule: string, label: string) {
-	const groups = new Map<string, { expr: Node | undefined; nodes: Node[] }[]>();
-	for (const a of kids(el, 'attributes')) {
-		if (a.type !== type) continue;
-		const key = str(a, 'name') ?? '';
-		const expr = kid(a, 'expression');
-		const list = groups.get(key) ?? [];
-		groups.set(key, list);
-		const same = list.find((g) =>
-			!g.expr || !expr ? g.expr === expr : sameTokens(c.source, g.expr, expr)
-		);
-		if (same) same.nodes.push(a);
-		else list.push({ expr, nodes: [a] });
-	}
-	const dupes = [...groups].flatMap(([key, list]) =>
-		list.flatMap(({ nodes }) => (nodes.length > 1 ? nodes.map((n) => ({ key, n, nodes })) : []))
-	);
-	for (const { key, n, nodes } of dupes) {
-		const other = nodes[0] === n ? nodes[1] : nodes[0];
-		const line = c.source.slice(0, other?.start ?? 0).split('\n').length;
-		const message = `This \`${label}${key}\` directive is the same and duplicate directives in L${line}.`;
-		c.report(rule, n, message);
 	}
 }
 
@@ -153,16 +90,40 @@ function buttonType(c: Context, el: Node) {
 	const value = type && staticValue(type);
 	const attrs = kids(el, 'attributes');
 	if (type && attrValues(type).length === 0)
-		report('button-has-type', type, 'A value must be set for button type attribute.');
+		report(
+			'button-has-type',
+			type,
+			'A value must be set for button type attribute. Use "button", "submit" or "reset".'
+		);
 	else if (type && typeof value === 'string' && !BUTTON_TYPES.has(value))
-		report('button-has-type', type, `${value} is an invalid value for button type attribute.`);
+		report(
+			'button-has-type',
+			type,
+			`${value} is an invalid value for button type attribute. Use "button", "submit" or "reset".`
+		);
 	else if (
 		!type &&
 		!attrs.some((a) => a.type === 'BindDirective' && str(a, 'name') === 'type') &&
 		!hasShorthand(el, 'type', source) &&
 		!attrs.some((a) => a.type === 'SpreadAttribute')
 	)
-		report('button-has-type', el, 'Missing an explicit type attribute for button.');
+		report(
+			'button-has-type',
+			el,
+			'Missing an explicit type attribute for button. Add type="button" or type="submit".'
+		);
+}
+
+function validityDisabledSubmit(c: Context, el: Node) {
+	const type = findAttr(el, 'type', c.source);
+	const submit = type && staticValue(type) === 'submit';
+	const disabled = submit && findAttr(el, 'disabled', c.source);
+	if (!disabled || !VALIDITY_GATE.test(c.source.slice(disabled.start, disabled.end))) return;
+	c.report(
+		'no-validity-disabled-submit',
+		disabled,
+		'Submit stays enabled and validates on press; disabled only while pending. For a type-to-confirm destructive action add <!-- check-svelte-ignore no-validity-disabled-submit -- <why> -->.'
+	);
 }
 
 function checkableInput(c: Context, el: Node) {
@@ -199,59 +160,13 @@ function checkableInput(c: Context, el: Node) {
 		c.report(rule, bind, '`bind:value` does not work on radio inputs. Did you mean `bind:group`?');
 }
 
-function targetBlank(c: Context, el: Node, a: Node) {
-	const { source } = c;
-	if (str(a, 'name') !== 'target' || staticValue(a) !== '_blank') return;
-	const rel = findAttr(el, 'rel', source);
-	const tags = new Set(
-		(rel ? attrValues(rel) : []).flatMap((v) =>
-			v.type === 'Text' ? (str(v, 'data') ?? '').toLowerCase().split(' ') : []
-		)
-	);
-	if (tags.has('noopener') && tags.has('noreferrer')) return;
-	const attrs = kids(el, 'attributes');
-	const external = attrs.some((h) => {
-		const first =
-			h.type === 'Attribute' && str(h, 'name') === 'href' ? attrValues(h)[0] : undefined;
-		return first?.type === 'Text' && /^(?:\w+:|\/\/)/.test(str(first, 'data') ?? '');
-	});
-	const href = findAttr(el, 'href', source);
-	const dynamic = href
-		? attrValues(href).some((v) => v.type === 'ExpressionTag')
-		: hasShorthand(el, 'href', source) ||
-			attrs.some((b) => b.type === 'BindDirective' && str(b, 'name') === 'href');
-	if (external || dynamic)
-		c.report(
-			'no-target-blank',
-			a,
-			'Using target="_blank" without rel="noopener noreferrer" is a security risk.'
-		);
-}
-
-function attribute(c: Context, el: Node, a: Node) {
-	const aName = str(a, 'name') ?? '';
-	const values = attrValues(a);
-	const only = values.length === 1 ? kid(values[0] ?? a, 'expression') : undefined;
-	const expr = kid(a, 'expression');
-	const plain = a.type === 'Attribute' && !isShorthand(a, c.source);
-	const sameName = (n: Node | undefined) => n?.type === 'Identifier' && str(n, 'name') === aName;
-	if (plain) targetBlank(c, el, a);
-	if (plain && sameName(only)) c.report('shorthand-attribute', a, 'Expected shorthand attribute.');
-	if (plain && EVENT_NAMES.has(aName))
-		for (const v of values) notFunctionHandler(c, kid(v, 'expression'));
-	const directive = a.type === 'BindDirective' || a.type === 'ClassDirective';
-	const style = a.type === 'StyleDirective' && sameName(only);
-	if (((directive && sameName(expr)) || style) && !isShorthand(a, c.source))
-		c.report('shorthand-directive', a, 'Expected shorthand directive.');
-	if (a.type === 'OnDirective') notFunctionHandler(c, expr);
-}
-
 function element(c: Context, el: Node, app: boolean) {
 	const name = str(el, 'name') ?? '';
 	const regular = el.type === 'RegularElement';
 	if (regular && name === 'button') buttonType(c, el);
 	if (regular && name === 'input') checkableInput(c, el);
 	if (regular && name === 'form') formReset(c, el);
+	validityDisabledSubmit(c, el);
 	if (regular && SPECIAL.has(name))
 		c.report(
 			'no-raw-special-elements',
@@ -274,7 +189,7 @@ function mustache(c: Context, tag: Node, owner: Node | undefined) {
 		c.report(
 			'no-object-in-text-mustaches',
 			tag,
-			`Unexpected ${phrase} in text mustache interpolation.`
+			`Unexpected ${phrase} in text mustache interpolation. Interpolate a string field of it instead.`
 		);
 	if (tag.type === 'HtmlTag') return;
 	const isString = expr.type === 'Literal' && typeof expr['value'] === 'string';
@@ -303,7 +218,6 @@ function eachBlock(c: Context, n: Node) {
 }
 
 export function templateRules(c: Context, app: boolean) {
-	if (app) appImports(c);
 	walk(kid(c.root, 'fragment') ?? c.root, (n, owner) => {
 		if (ELEMENTS[n.type]) element(c, n, app);
 		else if (n.type === 'ExpressionTag' || n.type === 'HtmlTag') mustache(c, n, owner);
@@ -319,4 +233,5 @@ export function templateRules(c: Context, app: boolean) {
 				c.report('no-useless-children-snippet', n, 'Found an unnecessary children snippet.');
 		}
 	});
+	if (app) appImports(c);
 }

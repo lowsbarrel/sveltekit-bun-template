@@ -8,8 +8,8 @@ interface FormContext {
 	report: Report;
 }
 
-// Components that render a native text control through bind:value, so a form reset blanks them and writes '' back.
-const TEXT_CONTROLS = new Set(['Input', 'Textarea']);
+const NO_TEXT: Record<string, true> = { checkbox: true, radio: true, submit: true, button: true };
+const TEXT_ELEMENTS: Record<string, true> = { input: true, textarea: true, select: true };
 const BOUND = new Set(['value', 'checked', 'group']);
 // A component bind other than these carries a form value, so its controls follow a reset.
 const UI_BINDS = new Set(['this', 'ref', 'open', 'files']);
@@ -38,16 +38,17 @@ function stateControl(el: Node): boolean {
 		(a) => a.type === 'Attribute' && str(a, 'name') === 'type'
 	);
 	const fixed = type ? staticValue(type) : null;
-	if (native && name === 'input' && fixed === 'hidden') return false;
+	if (fixed === 'hidden') return false;
+	const named = kids(el, 'attributes').some(
+		(a) => a.type === 'Attribute' && str(a, 'name') === 'name'
+	);
 	return kids(el, 'attributes').some((a) => {
 		const attr = str(a, 'name') ?? '';
 		if (a.type === 'BindDirective') return native ? BOUND.has(attr) : !UI_BINDS.has(attr);
 		if (a.type !== 'Attribute' || staticValue(a) !== null) return false;
 		if (attr === 'checked') return native && name === 'input';
-		if (attr !== 'value') return false;
-		if (!native) return TEXT_CONTROLS.has(name);
-		if (name === 'input') return fixed !== 'checkbox' && fixed !== 'radio';
-		return name === 'textarea' || name === 'select';
+		if (attr !== 'value' || NO_TEXT[fixed ?? '']) return false;
+		return native ? TEXT_ELEMENTS[name] === true : named;
 	});
 }
 

@@ -1,234 +1,179 @@
 # Adding a feature
 
-The recipe: table, core feature (domain, ports, validation, service), repository,
-wiring, route, UI, tests. `todos` is the worked example; diff yours against it and
-delete it once you have your own. The shape is explained in
-[architecture/overview.md](../architecture/overview.md).
+From the inside out: what is true, what the use cases need, the use cases, who answers for the
+outside, and last the page. This guide follows one feature, `widgets`, kept by another
+service. The shape is explained in the [overview](../architecture/overview.md). The
+`add-feature` skill in `.agents/skills/` takes an agent through the same steps.
 
-The `add-feature` skill (`/add-feature`) drives this recipe for an agent, including
-the durable workflow + SSE variant; `add-plan` covers billing.
-
-## 1. Table: `apps/web/src/lib/server/db/schema.ts`
-
-Singular snake_case in SQL, camelCase in TS, the shared `timestamps`, an owner
-foreign key:
-
-```ts
-export const todo = pgTable('todo', {
-	id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-	title: text('title').notNull(),
-	done: boolean('done').notNull().default(false),
-	userId: text('user_id')
-		.notNull()
-		.references(() => user.id, { onDelete: 'cascade' }),
-	...timestamps
-});
-```
-
-Org-scoped: reference `organization.id` instead (step 7). Money or precise
-quantities: `decimalNumeric` from `apps/web/src/lib/server/db/types.ts`
-([database](../architecture/database.md#money-and-precision)).
+## 1. Generate it
 
 ```sh
-bun run db:generate   # migration into apps/web/drizzle/, committed, never hand-edited
-bun run db:migrate
+bun run feature:new widgets                 # the core feature, with one use case
+bun run usecase:new widgets rename-widget   # one more: the verb decides its shape
+bun run adapter:new inventory-api widgets   # an adapter over HTTP for the port
+bun run route:new 'widgets/[id]'            # a page, or an endpoint with --endpoint
 ```
 
-Add the table to `apps/web/tests/isolate-db.ts`. A missing table leaks rows
-between tests.
+Features have a plural or uncountable name. A use case is a verb and a noun: `get`, `list`,
+`create`, `remove`, and anything else is a change to one item. The generators never overwrite,
+and print what is left to do. If a `package.json` changed, run `bun install`. Generate the
+adapter after the use cases, because it implements the methods it finds.
 
-## 2. Domain and ports: `packages/core/src/todos/`
+## 2. Say what is true: `domain.ts`
 
-`domain.ts` holds the entity and its rules; it imports no framework:
+Replace the example fields with yours, and put the rules beside them.
 
 ```ts
-export interface Todo {
-	id: number;
-	title: string;
-	done: boolean;
+export interface Widget {
+	id: string;
+	name: string;
+	retiredAt: Date | null;
+}
+
+export const NAME_MAX = 160;
+
+export function canRename(widget: Widget, now: Date): boolean {
+	return widget.retiredAt === null || widget.retiredAt > now;
 }
 ```
 
-`ports.ts` names what the use cases need, nothing about how it is stored:
+No clock, no random values, no requests. What changes from one call to the next is an argument.
+
+## 3. Say what you need: `ports.ts`
 
 ```ts
-import type { BillingPorts } from '../billing/ports';
-import type { OrganizationPorts } from '../organizations/ports';
-import type { Todo } from './domain';
+import type { Widget } from './domain';
 
-export interface TodoRepository {
-	list(userId: string): Promise<Todo[]>;
-	count(userId: string): Promise<number>;
-	add(userId: string, title: string): Promise<Todo>;
-	setDone(userId: string, id: number, done: boolean): Promise<Todo | null>;
-	lockedForUser<T>(userId: string, run: (tx: TodoRepository) => Promise<T>): Promise<T>;
+export interface WidgetStore {
+	get(id: string): Promise<Widget | null>;
+	rename(id: string, changes: { name: string }): Promise<Widget | null>;
 }
 
-export interface TodoPorts {
-	todos: TodoRepository;
-	billing: BillingPorts;
-	organizations: OrganizationPorts;
+export interface WidgetPorts {
+	widgets: WidgetStore;
 }
 ```
 
-## 3. Validation: `validation.ts`
+Use the words of the feature, not those of the service behind it. A list takes a limit. If the
+use case needs the time, that is a port too: `now(): Date`.
 
-Schemas are born in the use case, not derived from the table
-([ADR 0007](../decisions/0007-validation-in-use-case.md)):
+## 4. Say what you accept: `validation.ts`
 
 ```ts
 import { z } from 'zod';
+import { NAME_MAX } from './domain';
 
-export const todoTitle = z.string().trim().min(1).max(200);
+const widgetName = z.string().trim().min(1).max(NAME_MAX);
 
-export const addTodoInput = z.object({
-	organizationId: z.string().trim().min(1).max(255),
-	title: todoTitle
-});
-
-export const setTodoDoneInput = z.object({
-	id: z.coerce.number().int().positive(),
-	done: z.union([z.boolean(), z.stringbool()])
-});
+export const renameWidgetInput = z.object({ id: z.uuid(), name: widgetName });
 ```
 
-## 4. Service: `service.ts`
+Give every text and every list a maximum. `parse` turns a failure into field codes, so messages
+are not needed. If you write one, it is a code from `packages/errors/src/app-error.ts`.
 
-Use cases take `(ports, actor, input: unknown)`, parse, authorize, call ports and
-throw `AppError`:
+## 5. Decide: `service.ts`
 
 ```ts
-import { AppError } from '@template/errors/app-error';
-import { parse } from '@template/errors/parse';
-import { requireWithinLimit } from '../billing/service';
-import type { Actor } from '../organizations/domain';
-import { requireMember } from '../organizations/service';
-import type { Todo } from './domain';
-import type { TodoPorts } from './ports';
-import { addTodoInput, setTodoDoneInput } from './validation';
-
-export function listTodos(ports: TodoPorts, actor: Actor): Promise<Todo[]> {
-	return ports.todos.list(actor.id);
-}
-
-export async function addTodo(ports: TodoPorts, actor: Actor, input: unknown): Promise<Todo> {
-	const { organizationId, title } = parse(addTodoInput, input);
-	await requireMember(ports.organizations, actor, organizationId);
-	return ports.todos.lockedForUser(actor.id, async (todos) => {
-		await requireWithinLimit(
-			ports.billing,
-			organizationId,
-			'maxTodos',
-			await todos.count(actor.id)
-		);
-		return todos.add(actor.id, title);
-	});
-}
-
-export async function setTodoDone(ports: TodoPorts, actor: Actor, input: unknown): Promise<Todo> {
-	const { id, done } = parse(setTodoDoneInput, input);
-	const updated = await ports.todos.setDone(actor.id, id, done);
-	if (!updated) throw new AppError('not_found', 'Todo not found');
+export async function renameWidget(ports: WidgetPorts, input: unknown): Promise<Widget> {
+	const { id, ...changes } = parse(renameWidgetInput, input);
+	const updated = await ports.widgets.rename(id, changes);
+	if (updated === null) throw new AppError('not_found', 'widget not found');
 	return updated;
 }
 ```
 
-- Scope every query by the actor or org; someone else's row looks missing.
-- Metered resource: the `limit_reached` (402) check before the write, with count, check
-  and insert under one advisory lock (`lockedForUser`) so concurrent requests cannot
-  overshoot; limits live in `packages/core/src/billing/domain.ts` ([plans](../architecture/plans.md)).
-- Independent port calls go through `Promise.all`.
-- Post-response work goes through a port backed by `waitUntil` (the `defer` port),
-  never awaited inline.
+- Parse first. After that line the types are true.
+- An unknown id is `not_found`, also when removing.
+- A rule refuses with an `AppError` ([codes](../architecture/errors.md)).
+- Independent calls run together, with `Promise.all`.
+- Writes that must succeed or fail together are one method of the port.
+- To use another feature, take its ports as well and call its use case.
 
-## 5. Repository and wiring
+`testing.ts` holds the port in memory. Keep it honest when the port grows, and write one case in
+`service.spec.ts` for each thing the use case refuses. See
+[testing](../architecture/testing.md).
 
-Implement the port with Drizzle in
-`apps/web/src/lib/server/db/repositories/todos.ts`, then add it to the feature's
-ports in `apps/web/src/lib/server/ports.ts` (the `Ports` interface and
-`buildPorts`). Routes reach it as `ctx.todos`. Fresh reads use the uncached
-client; only staleness-tolerant reads use the cached one
-([database](../architecture/database.md)).
+## 6. Reach outside: `packages/adapters`
 
-## 6. Route: `apps/web/src/routes/app/(main)/<feature>/+page.server.ts`
+The generated adapter calls a JSON service over HTTP. Match its paths and its schema to the real
+one, and run its spec against a local server that answers like it.
 
-Loads wrap the use case in `actorLoad`, form actions in `formAction`; both hand
-you `ctx` and the `actor` and map `AppError` to the HTTP response. The real
-todos route (`apps/web/src/routes/app/(main)/+page.server.ts`):
+- Requests go through `send` in `packages/adapters/src/http/client.ts`. It asks for a `signal`,
+  opens a span and passes the trace on.
+- What comes back is parsed before core sees it.
+- A service that does not answer is `AppError('unavailable')` with the `cause`.
+- An SDK stays in this package. Add it to `ADAPTER_SDKS` in `oxlint.config.ts`, so that nobody
+  imports it elsewhere.
+
+Data of your own needs a [database package](adding-packages.md) in place of this step.
+
+## 7. Join them: `container.ts`
 
 ```ts
-import { addTodo, listTodos, setTodoDone } from '@template/core/todos/service';
-import * as m from '#lib/paraglide/messages.js';
+export interface Container {
+	readonly health: HealthPorts;
+	readonly widgets: WidgetPorts;
+}
+
+export const container: Container = {
+	health: { probes: HEALTH_URLS.map(httpProbe) },
+	widgets: { widgets: inventoryApi(INVENTORY_URL) }
+};
+```
+
+Declare `INVENTORY_URL` in `apps/web/src/env.ts` with a schema, and add it to `.env.example`. If
+the app is useless without that service, give it a probe.
+
+## 8. Show it: `apps/web/src/routes`
+
+The generated route calls `checkHealth`, so that it works at once. Put your use case in its
+place.
+
+```ts
+import { getWidget, renameWidget } from '@template/core/widgets/service';
+import { container } from '#lib/server/container.js';
 import { formAction } from '#lib/server/form-action.js';
-import { actorLoad } from '#lib/server/http.js';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = actorLoad(async (ctx, { actor }) => ({
-	todos: await listTodos(ctx.todos, actor)
-}));
+export const load: PageServerLoad = async ({ params }) => ({
+	widget: await getWidget(container.widgets, { id: params.id })
+});
 
 export const actions: Actions = {
-	add: formAction(async (ctx, { actor, form, event }) => {
-		await addTodo(ctx.todos, actor, {
-			organizationId: event.locals.session?.activeOrganizationId,
-			title: form.get('title')
-		});
-		return { message: m.todo_added() };
-	}),
-	toggle: formAction((ctx, { actor, form }) =>
-		setTodoDone(ctx.todos, actor, { id: form.get('id'), done: form.get('done') })
+	rename: formAction(({ widgets }, { fields, event }) =>
+		renameWidget(widgets, { ...fields, id: event.params.id })
 	)
 };
 ```
 
-- An action that returns nothing answers `{ ok: true }`; errors come back via
-  `fail` with the `AppError` code.
-- Org-scoped loads take the org from `activeOrganizationId(event.locals)` (404
-  when none is active); see `apps/web/src/routes/app/(main)/notes/+page.server.ts`.
-- JSON endpoints (`+server.ts`) use `actorJson` from the same `#lib/server/http.js`.
-- A load returns only devalue-serializable data; layout loads fetch in one parallel
-  round and never track `url`.
+- A `load` needs no wrapper: an `AppError` reaches the error page with its status.
+- `formAction` gives you the text fields as `fields`, everything as `form`, and the `event`. What
+  you return reaches the page as `form`. Returning nothing answers `{ ok: true }`.
+- An endpoint is `endpoint((container, event) => ...)`, and what it returns becomes JSON.
+- One write per action. Two writes are one use case.
+- Take the id from the address, not from a hidden field.
 
-## 7. Org-scoped resources
+The page follows [DESIGN.md](../../DESIGN.md). It starts with a `<title>` and an `<h1>`.
+Buttons, fields and tables come from `packages/ui/src/components/`, which is there once you
+write the first one: apps may not use the raw elements. With `use:enhance`, say what happens to
+the fields:
 
-1. Add the actions to the statements in `packages/core/src/organizations/domain.ts`
-   (e.g. `report: ['create', 'delete']`) and grant them per role. The file is
-   shared with the browser, so UI and enforcement agree.
-2. In the use case, before touching data:
-   `await requirePermission(ports.organizations, actor, organizationId, { report: ['create'] })`
-   (`packages/core/src/organizations/service.ts`). It loads membership through the
-   port and throws `forbidden`.
-3. For an RLS backstop, route the repository through `withTenant`
-   ([multi-tenancy](../architecture/multi-tenancy.md#extending-rls-to-another-table)).
-4. UI may hide a button with `can(role, { report: ['create'] })` from the domain file;
-   that is never enforcement.
-
-## 8. UI
-
-Use primitives from `@template/ui` and tokens only ([DESIGN.md](../../DESIGN.md)).
-Forms are plain `<form method="POST" action="?/add" use:enhance>`; when the form
-must clear or keep its fields, say so: `use:enhance={() => ({ update }) => update({ reset: true })}`
-(see `apps/web/src/routes/app/(main)/CreateForm.svelte`).
-Strings go in `apps/web/messages/en.json`, then `bun run generate`, then
-`{m.todo_added()}` ([i18n](i18n.md)). A component used by one route lives next to it.
-
-## 9. Tests
-
-- `packages/core/src/todos/validation.spec.ts`: pure, `node` project. Property
-  tests (fast-check) over the schemas.
-- `apps/web/src/lib/server/todos.spec.ts`: `workers` project, workerd and real
-  Postgres, calls the use cases through `buildPorts`. Cover the authorization case.
-- HTTP behaviour (redirects, headers): extend `apps/web/e2e/`.
-
-## Done
-
-```sh
-bun run lint && bun run typecheck && bun run check:invariants && bun run check:deps && bun run test
+```svelte
+<form method="POST" action="?/rename" use:enhance={() => ({ update }) => update({ reset: false })}>
 ```
 
-- [ ] Table, migration, `isolate-db.ts`
-- [ ] `domain.ts`, `ports.ts`, `validation.ts`, `service.ts`
-- [ ] Repository + `buildPorts`
-- [ ] Thin route, UI from `@template/ui`, strings in `apps/web/messages/en.json`
-- [ ] Permission statements if org-scoped
-- [ ] Validation spec + workerd integration spec with the authorization case
+A refused form comes back as `form.code` and `form.fields`. Show each code in words next to its
+field.
+
+## 9. Finish
+
+```sh
+bun run catalog
+bun run format
+bun run lint && bun run typecheck && bun run test
+bun run check:invariants && bun run check:deps && bun run check:unused && bun run check:dupes
+bun run test:e2e
+```
+
+Then open the page at 1280 and at 375 pixels, and use it with the keyboard. If you decided
+something that is hard to undo, write an [ADR](../decisions/template.md).

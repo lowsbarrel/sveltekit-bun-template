@@ -1,36 +1,56 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { secrets } from './check-secrets';
 import { index } from './lib/files';
+import type { Violation } from './lib/report';
 import { tempRepo } from './lib/temp-repo';
 
-function check(files: Record<string, string>) {
-	return secrets(index(tempRepo(files).root))
-		.map((v) => `${v.file}: ${v.msg}`)
-		.toSorted();
-}
+const KEY = `const id = 'AKIA${'Q'.repeat(16)}';\n`;
 
-it('flags a tracked key and a secret in wrangler.jsonc', () => {
-	expect(
-		check({
-			'apps/web/src/aws.ts': `const id = 'AKIA${'Q'.repeat(16)}';`,
-			'apps/web/src/creem.ts': `const key = 'creem_live_${'a'.repeat(20)}';`,
-			'apps/web/src/db.ts': `const url = 'postgres://app:hunter2\x40db.example.com/app';`,
-			'apps/web/wrangler.jsonc': `{\n  "vars": {\n    "CREEM_API_KEY": "x"\n  }\n}`
-		})
-	).toEqual([
-		'apps/web/src/aws.ts: looks like a AWS access key id',
-		'apps/web/src/creem.ts: looks like a Creem API key',
-		'apps/web/src/db.ts: looks like a credential in a URL',
-		'apps/web/wrangler.jsonc: CREEM_API_KEY is a secret - use `wrangler secret put`, never wrangler.jsonc'
+const report = (found: readonly Violation[]) =>
+	found.map((v) => `${v.file}:${v.line} ${v.msg}`).toSorted();
+
+it.each([
+	['private key', `-----BEGIN PRIVATE KEY-----\n${'a'.repeat(20)}`],
+	['age secret key', `AGE-SECRET-KEY-1${'Q'.repeat(58)}`],
+	['AWS access key id', `AKIA${'Q'.repeat(16)}`],
+	['secret API key', `sk_live_${'a'.repeat(16)}`],
+	['Slack token', `xoxb-${'a'.repeat(10)}`],
+	['GitHub token', `ghp_${'a'.repeat(30)}`],
+	['GitHub token', `github_pat_${'a'.repeat(30)}`],
+	['credential in a URL', 'postgres://app:hunter2\x4010.0.0.5/app'],
+	['private JWK', `{ "d": "${'a'.repeat(20)}" }`]
+])('flags a %s with its line', (label, secret) => {
+	const ctx = tempRepo({ 'src/a.ts': `const a = 1;\n${secret}\n` });
+	expect(report(secrets(ctx.files))).toEqual([`src/a.ts:2 looks like a secret: ${label}`]);
+});
+
+it('passes local, single-label and example hosts, lockfiles and binaries', () => {
+	const ctx = tempRepo({
+		'src/a.ts': `const url = 'postgresql://postgres:postgres@localhost:5432/app';\nconst api = 'https://svc:hunter2@api.example.com postgres://app:pw@db:5432/app';\n`,
+		'bun.lock': KEY,
+		'logo.png': `\0${KEY}`,
+		'.env.example': 'OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318\n'
+	});
+	expect(secrets(ctx.files)).toEqual([]);
+});
+
+it('refuses a tracked environment file but scans the example', () => {
+	const ctx = tempRepo({ '.env': 'A=1\n', 'apps/web/.env.test': 'A=1\n', '.env.example': KEY });
+	expect(report(secrets(ctx.files))).toEqual([
+		'.env.example:1 looks like a secret: AWS access key id',
+		'.env:0 an environment file is tracked: only .env.example may be',
+		'apps/web/.env.test:0 an environment file is tracked: only .env.example may be'
 	]);
 });
 
-it('passes placeholders and secrets left to wrangler secret put', () => {
-	expect(
-		check({
-			'apps/web/src/aws.ts': `const id = env.R2_ACCESS_KEY_ID;`,
-			'apps/web/src/dev.ts': `const url = 'postgresql://postgres:postgres@localhost:5432/app';`,
-			'apps/web/wrangler.jsonc': `{ "vars": { "PUBLIC_URL": "https://example.com" } }`
-		})
-	).toEqual([]);
+it('reads the staged content of the given paths, not the working tree', () => {
+	const { root } = tempRepo({ 'a.ts': KEY, 'b.ts': KEY });
+	Bun.spawnSync(['git', 'init', '-q'], { cwd: root });
+	Bun.spawnSync(['git', 'add', 'a.ts', 'b.ts'], { cwd: root });
+	writeFileSync(join(root, 'a.ts'), 'cleaned but not staged\n');
+	expect(report(secrets(index(root, true), ['a.ts', 'deleted.ts']))).toEqual([
+		'a.ts:1 looks like a secret: AWS access key id'
+	]);
 });

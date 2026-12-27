@@ -1,69 +1,72 @@
 # Local development
 
-Prerequisites: [mise](https://mise.jdx.dev) and Docker. No Node: Bun is pinned in
-`mise.toml` and runs every tool, as `bunx --bun <cli>`. No Cloudflare account is
-needed for dev or tests; Hyperdrive points at the compose database and
-KV/R2/queues are emulated. Every command runs from the repo root.
+You need [mise](https://mise.jdx.dev), which installs the pinned Bun, or that version of Bun
+from anywhere else. No Node, no Docker, no accounts.
 
 ```sh
-mise install        # Bun 1.4.4
-bun install         # one lockfile for all workspaces; installs lefthook hooks
-bun run db:up       # Postgres 17 (compose.dev.yaml), database `app` on 5432, waits until healthy
-bun run generate    # .dev.vars, worker types, Paraglide messages
-bun run db:migrate  # apply apps/web/drizzle/
-bun run dev         # http://localhost:5173
-bun run test        # all Vitest projects
-bun run db:down
+mise install              # Bun, at the version in mise.toml
+bun install               # every workspace, and the git hooks
+cp .env.example .env      # optional: every variable has a default
+bun run dev               # http://localhost:5173
 ```
 
-`bun run dev` seeds `apps/web/.dev.vars` from `.dev.vars.example` on first run.
-It is gitignored and never deployed. Set `EMAIL_DEBUG=true` there to get
-verification and magic links in the console; the link is a bearer credential.
+`curl -s http://localhost:5173/api/health` answers `{"status":"ok"}`.
 
-Check: `curl -s http://localhost:5173/api/health` returns ok.
+Every command runs from the root of the repository.
+
+## Environment
+
+One `.env` at the root serves development, the build and `bun run start`. Git ignores it.
+
+| Variable                      | What it does                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Where to send traces. Empty sends none                                        |
+| `HEALTH_URLS`                 | Addresses `/api/health` must reach, comma-separated. Empty checks the process |
+| `ORIGIN`                      | The address of the built server, `http://localhost:3000`. `dev` ignores it    |
+
+To add one, declare it with a schema in `apps/web/src/env.ts`, add it to `.env.example`
+without a real value, and read it from `$app/env/private` in `container.ts`. A variable a
+browser may see is declared `public: true` and read from `$app/env/public`.
+
+`ORIGIN`, `HOST`, `PORT` and the others of the server itself belong to the adapter: see
+[deploy](deploy.md).
 
 ## Commands
 
-| Command                     | Does                                                       |
-| --------------------------- | ---------------------------------------------------------- |
-| `bun run dev`               | Vite dev server                                            |
-| `bun run build`             | Production build                                           |
-| `bun run test` / `test:e2e` | Vitest projects / Playwright on `wrangler dev`             |
-| `bun run lint`              | `bun fmt --check`, oxlint, `check-svelte`                  |
-| `bun run format`            | `bun fmt`                                                  |
-| `bun run typecheck`         | `bun check` + every workspace's `typecheck` (svelte-check) |
-| `bun run check:invariants`  | Greppable repo rules                                       |
-| `bun run check:secrets`     | Blocks committed credentials                               |
-| `bun run check:deps`        | sherif + dependency-cruiser layer rules                    |
-| `bun run check:unused`      | knip                                                       |
-| `bun run check:dupes`       | jscpd                                                      |
-| `bun run db:generate`       | Drizzle migration from schema changes                      |
-| `bun run db:migrate`        | Apply migrations (local unless `DATABASE_URL` is set)      |
+| Command                    | What it does                                                                              |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| `bun run dev`              | Vite's development server                                                                 |
+| `bun run build`            | The production server, in `apps/web/build`                                                |
+| `bun run start`            | Runs that build, on port 3000                                                             |
+| `bun run format`           | Formats everything                                                                        |
+| `bun run lint`             | Formatting, oxlint with types, the Svelte template rules                                  |
+| `bun run typecheck`        | `bun check`, then `svelte-check` in the app                                               |
+| `bun run test`             | Every spec. One file: `bunx --bun vitest run <file>`                                      |
+| `bun run test:e2e`         | Playwright on the built app. Port 4173                                                    |
+| `bun run test:mutation`    | Breaks changed lines of core on purpose, to see whether a spec notices                    |
+| `bun run check:invariants` | The rules of the repository, in `scripts/rules.ts`                                        |
+| `bun run check:deps`       | Versions across workspaces, and who may import whom                                       |
+| `bun run check:unused`     | Files, exports and dependencies nobody uses                                               |
+| `bun run check:dupes`      | Code that is there twice                                                                  |
+| `bun run check:secrets`    | Credentials in tracked files                                                              |
+| `bun run catalog`          | Rewrites the catalog in `AGENTS.md` after you change an export                            |
+| `bun run feature:new`      | And `usecase:new`, `adapter:new`, `route:new`: see [adding a feature](adding-features.md) |
 
-Web-only scripts run with `bun run --filter @template/web <script>`: `preview`
-(build + `wrangler dev`, port 8787), `cf-typegen`, `i18n:compile`, `db:studio`,
-`test:smoke`.
+The heavy ones wait for each other through `scripts/gate-lock.ts`, so two terminals or several
+agents do not fill the memory. A command that seems to hang at the start is waiting its turn.
 
-## After you change X, run Y
+## Hooks
 
-| Changed                                | Run                                                                                          |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `apps/web/src/lib/server/db/schema.ts` | `bun run db:generate`, `bun run db:migrate`, add the table to `apps/web/tests/isolate-db.ts` |
-| `apps/web/wrangler.jsonc`              | `bun run generate` (regenerates `worker-configuration.d.ts`)                                 |
-| `apps/web/messages/*.json`             | `bun run generate`                                                                           |
+`bun install` installs them with lefthook. Committing formats and checks the staged files and
+reads the message, in seconds. Pushing runs the type checker, the specs your changes reach, and
+the checks above except the browser. CI runs everything.
 
-Never hand-edit `worker-configuration.d.ts`, `#lib/paraglide/` or migrations.
+## When something is wrong
 
-## Runtime parity
-
-`bun run dev` serves SSR through Vite with Miniflare-backed bindings, not workerd.
-The gap is covered by the `web` Vitest project (workerd),
-`bun run --filter @template/web preview` and E2E. Cron locally: start `preview`,
-then `curl 'http://localhost:8787/__scheduled?cron=0+3+*+*+*'`.
-
-## Troubleshooting
-
-- **Wrong schema, confusing 500s**: two projects from this template both bind 5432. Change the port in `compose.dev.yaml`, `apps/web/drizzle.config.ts` and
-  `localConnectionString` in `apps/web/wrangler.jsonc`.
-- **`bun run test` fails at once**: Docker running and `bun run db:up` done?
-- **Component tests find no browser**: `bunx --bun playwright install chromium`.
+- **The browser tests find no browser**: `cd apps/web && bunx --bun playwright install chromium`.
+- **A tool asks for Node**: it was started without `--bun`. Use the script, or
+  `bunx --bun <tool>`.
+- **Types of `$app/env/private` or `./$types` are missing**: `bun run typecheck` generates
+  them.
+- **`check:invariants` says the catalog is stale**: `bun run catalog`, then commit `AGENTS.md`.
+- **A form answers 403 on the built server**: `ORIGIN` is not the address in the browser.

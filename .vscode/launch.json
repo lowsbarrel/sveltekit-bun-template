@@ -6,7 +6,7 @@
 			"type": "bun",
 			"request": "launch",
 			"runtimeArgs": ["--bun"],
-			"program": "${workspaceFolder}/node_modules/vite/bin/vite.js",
+			"program": "${workspaceFolder}/apps/web/node_modules/vite/bin/vite.js",
 			"args": ["dev"],
 			"cwd": "${workspaceFolder}/apps/web",
 			"serverReadyAction": {
@@ -23,16 +23,6 @@
 			"program": "${workspaceFolder}/node_modules/vitest/vitest.mjs",
 			"args": ["run", "${file}", "--no-file-parallelism"],
 			"cwd": "${workspaceFolder}"
-		},
-		{
-			"name": "Attach to workerd",
-			"type": "node",
-			"request": "attach",
-			"port": 9229,
-			"cwd": "/",
-			"resolveSourceMapLocations": null,
-			"attachExistingChildren": false,
-			"autoAttachChildProcesses": false
 		}
 	]
 }

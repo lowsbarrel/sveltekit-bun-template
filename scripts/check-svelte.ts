@@ -1,5 +1,4 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
 import {
 	type Finding,
 	type Node,
@@ -8,6 +7,7 @@ import {
 	kids,
 	parents,
 	parseSvelte,
+	programs,
 	staticValue,
 	str,
 	walk
@@ -16,34 +16,19 @@ import { compileRules } from './svelte-check/compile';
 import { unusedProps } from './svelte-check/props';
 import { analyze } from './svelte-check/scope';
 import { scriptRules } from './svelte-check/script';
+import { staleReposts } from './svelte-check/stale-repost';
 import { templateRules } from './svelte-check/template';
+import { untrackedSeeds } from './svelte-check/untracked-seed';
 import { index } from './lib/files';
 
-const KIT_FILES = new Set(['+page.svelte', '+layout.svelte', '+error.svelte']);
-const IGNORE = /^\s*check-svelte-ignore\s+(.+?)\s*$/;
-const WARN_RULES: Record<string, true> = {
-	'no-at-debug-tags': true
-};
-
-function kitFile(file: string) {
-	const name = basename(file);
-	if (!KIT_FILES.has(name)) return null;
-	const dirs: string[] = [];
-	for (let d = dirname(resolve(file)); !dirs.includes(d); d = dirname(d)) dirs.push(d);
-	const declaresKit = (d: string) => {
-		const pkg = join(d, 'package.json');
-		return existsSync(pkg) && readFileSync(pkg, 'utf8').includes('"@sveltejs/kit"');
-	};
-	const root = dirs.find((d) => existsSync(join(d, 'package.json')));
-	const kit = dirs.some((d) => existsSync(join(d, 'node_modules/@sveltejs/kit')) || declaresKit(d));
-	return root && kit && resolve(file).startsWith(join(root, 'src/routes')) ? name : null;
-}
+const KIT_PAGE = /^apps\/[^/]+\/src\/routes\/(?:.+\/)?(\+(?:page|layout|error)\.svelte)$/;
+const IGNORE = /^\s*check-svelte-ignore\s+(.+?)(?:\s+--\s.*)?\s*$/;
 
 function read(text: string): Node | Error {
 	try {
 		return parseSvelte(text);
-	} catch (e) {
-		return e instanceof Error ? e : new Error(String(e));
+	} catch (error) {
+		return error instanceof Error ? error : new Error(String(error));
 	}
 }
 
@@ -66,8 +51,17 @@ function parseOrReport(source: string, report: (f: Finding) => void): Node | nul
 	return null;
 }
 
-function ignoredRanges(root: Node) {
-	const ranges: { at: Node; rules: string[]; start: number; end: number }[] = [];
+function ignoredRanges(root: Node, source: string) {
+	const ranges: { at: Pick<Node, 'start' | 'end'>; rules: string[]; start: number; end: number }[] =
+		[];
+	for (const program of programs(root))
+		for (const m of source.slice(program.start, program.end).matchAll(/\/\/(.*)/g)) {
+			const rules = IGNORE.exec(m[1] ?? '')?.[1];
+			const at = { start: program.start + m.index, end: program.start + m.index + m[0].length };
+			const target = kids(program, 'body').find((s) => s.start > at.end);
+			if (rules && target)
+				ranges.push({ at, rules: rules.split(/[\s,]+/), start: target.start, end: target.end });
+		}
 	walk(root, (n) => {
 		const nodes = n.type === 'Fragment' ? kids(n, 'nodes') : [];
 		for (const [i, comment] of nodes.entries()) {
@@ -92,8 +86,7 @@ export function checkSvelte(file: string, source: string): Finding[] {
 	const root = parseOrReport(source, (f) => findings.push(f));
 	if (!root) return findings;
 	const report = (rule: string, at: { start: number; end: number }, message: string) => {
-		const warn = WARN_RULES[rule] ? { warn: true as const } : {};
-		findings.push({ rule, start: at.start, end: at.end, message, ...warn });
+		findings.push({ rule, start: at.start, end: at.end, message });
 	};
 	const parent = parents(root);
 	for (const block of [kid(root, 'instance'), kid(root, 'module'), kid(root, 'css')]) {
@@ -110,10 +103,12 @@ export function checkSvelte(file: string, source: string): Finding[] {
 	}
 	const c = { source, root, parent, scope: analyze(root, source, parent), report };
 	templateRules(c, /^apps\/[^/]+\/src\//.test(file));
-	scriptRules(c, kitFile(file));
+	scriptRules(c, KIT_PAGE.exec(file)?.[1] ?? null);
 	unusedProps(c);
+	untrackedSeeds(c);
+	staleReposts(c);
 	compileRules(source, root, parent, report);
-	const ranges = ignoredRanges(root);
+	const ranges = ignoredRanges(root, source);
 	const used = new Set<string>();
 	const kept = findings.filter((f) => {
 		const hits = ranges.filter(
@@ -137,7 +132,6 @@ if (import.meta.main) {
 		? args.filter((f) => f.endsWith('.svelte') && existsSync(f))
 		: index().sources('', '.svelte');
 	let errors = 0;
-	let warnings = 0;
 	for (const file of listed) {
 		const source = readFileSync(file, 'utf8');
 		const lineStarts = [0];
@@ -145,13 +139,13 @@ if (import.meta.main) {
 		for (const f of checkSvelte(file, source)) {
 			const line = lineStarts.findLastIndex((s) => s <= f.start);
 			const col = f.start - (lineStarts[line] ?? 0) + 1;
-			const rule = f.rule === 'no-restricted-syntax' ? f.rule : `svelte/${f.rule}`;
-			console.error(`${file}:${line + 1}:${col}: ${f.message.replace(/\s*\n\s*/g, ' ')} [${rule}]`);
-			if (f.warn) warnings++;
-			else errors++;
+			console.error(
+				`${file}:${line + 1}:${col}: ${f.message.replace(/\s*\n\s*/g, ' ')} [svelte/${f.rule}]`
+			);
+			errors++;
 		}
 	}
-	const summary = `${listed.length} files, ${errors} errors, ${warnings} warnings`;
+	const summary = `${listed.length} files, ${errors} errors`;
 	if (errors) {
 		console.error(`check-svelte: ${summary}`);
 		process.exit(1);

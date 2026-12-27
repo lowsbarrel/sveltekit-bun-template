@@ -113,7 +113,10 @@ function parseDecls(text: string, base: number): { decls: Decl[]; ranges: [numbe
 		const raw = text.slice(segment, end);
 		const lead = raw.length - raw.trimStart().length;
 		if (colon >= 0 && !raw.trimStart().startsWith('/*')) {
-			decls.push({ prop: text.slice(segment + lead, colon).trim(), start: base + segment + lead });
+			decls.push({
+				prop: text.slice(segment + lead, colon).trim(),
+				start: base + segment + lead
+			});
 			ranges.push([base + segment + lead, base + segment + raw.trimEnd().length]);
 		}
 		segment = end + 1;
@@ -184,7 +187,11 @@ export function styleRules(el: Node, source: string, report: Report) {
 			for (const d of already ? [already, decl] : []) {
 				if (reported.has(d)) continue;
 				const at = { start: d.start, end: d.start };
-				report('no-dupe-style-properties', at, `Duplicate property '${d.prop}'.`);
+				report(
+					'no-dupe-style-properties',
+					at,
+					`Duplicate property '${d.prop}'. Delete one of them.`
+				);
 				reported.add(d);
 			}
 			const prefix = vendor(decl.prop);
@@ -193,7 +200,7 @@ export function styleRules(el: Node, source: string, report: Report) {
 					report(
 						'no-shorthand-style-property-overrides',
 						{ start: decl.start, end: decl.start },
-						`Unexpected shorthand '${decl.prop}' after '${prefix + longhand}'.`
+						`Unexpected shorthand '${decl.prop}' after '${prefix + longhand}'. Put the shorthand first.`
 					);
 		}
 		for (const decl of set) {
@@ -208,7 +215,7 @@ export function styleRules(el: Node, source: string, report: Report) {
 		report(
 			'no-unknown-style-directive-property',
 			{ start: a.start + 6, end: a.start + 6 + name.length },
-			`Unexpected unknown style directive property '${name}'.`
+			`Unexpected unknown style directive property '${name}'. Use a real CSS property name.`
 		);
 	}
 }

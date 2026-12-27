@@ -46,7 +46,13 @@ function ignoreItems(token: Node, text: string, offset: number): Ignore[] {
 	const items: Ignore[] = [];
 	const add = (code: string, from: number) => {
 		const v5 = V5[code] ?? code.replace(/-/g, '_');
-		items.push({ token, code, v5, start: base + from, end: base + from + code.length });
+		items.push({
+			token,
+			code,
+			v5,
+			start: base + from,
+			end: base + from + code.length
+		});
 	};
 	let last = 0;
 	for (const sep of processed.matchAll(/\s*[\s,]\s*/g)) {
@@ -60,12 +66,16 @@ function ignoreItems(token: Node, text: string, offset: number): Ignore[] {
 function compileWarnings(text: string, root: Node, report: Report) {
 	const customElement = kid(root, 'options')?.['customElement'] !== undefined;
 	try {
-		return compile(text, { generate: false, ...(customElement ? { customElement } : {}) }).warnings;
-	} catch (e) {
-		const code = e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
-		const position = e && typeof e === 'object' && 'position' in e ? e.position : undefined;
+		return compile(text, {
+			generate: false,
+			...(customElement ? { customElement } : {})
+		}).warnings;
+	} catch (error) {
+		const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+		const position =
+			error && typeof error === 'object' && 'position' in error ? error.position : undefined;
 		const at = Array.isArray(position) ? Number(position[0]) : 0;
-		const message = e instanceof Error ? e.message : String(e);
+		const message = error instanceof Error ? error.message : String(error);
 		report('valid-compile', { start: at, end: at }, `${message}${code ? `(${code})` : ''}`);
 		return null;
 	}
@@ -86,7 +96,11 @@ export function compileRules(
 	ignores.sort((a, b) => b.start - a.start);
 	for (const i of ignores)
 		if (i.code === null)
-			report('no-unused-svelte-ignore', i, 'svelte-ignore comment must include the code');
+			report(
+				'no-unused-svelte-ignore',
+				i,
+				'svelte-ignore comment must include the code, e.g. `svelte-ignore a11y_autofocus`'
+			);
 	const active = ignores.filter((i) => i.code !== null);
 	let text = source;
 	for (const { start, end } of new Set(active.map((i) => i.token)))
@@ -169,5 +183,9 @@ export function compileRules(
 		report('valid-compile', { start: start ?? 0, end: end ?? 0 }, message);
 	}
 	for (const i of unused)
-		report('no-unused-svelte-ignore', i, 'svelte-ignore comment is used, but not warned');
+		report(
+			'no-unused-svelte-ignore',
+			i,
+			'svelte-ignore comment is used, but not warned. Delete it.'
+		);
 }

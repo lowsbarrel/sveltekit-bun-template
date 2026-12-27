@@ -5,14 +5,10 @@
 		"**/.svelte-kit/**",
 		"**/build/**",
 		"**/dist/**",
-		"**/drizzle/**",
-		"**/paraglide/**",
-		"apps/*/src/app.html",
-		"apps/*/src/worker-configuration.d.ts",
-		"**/static/**",
-		"**/messages/*.json"
+		"**/static/**"
 	],
 	"minTokens": 50,
+	"minLines": 6,
 	"threshold": 0,
 	"gitignore": true,
 	"reporters": ["console"],

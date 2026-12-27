@@ -12,7 +12,6 @@ export interface Finding {
 	start: number;
 	end: number;
 	message: string;
-	warn?: true;
 }
 
 export type Report = (rule: string, at: { start: number; end: number }, message: string) => void;

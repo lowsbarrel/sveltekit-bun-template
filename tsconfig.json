@@ -1,9 +1,9 @@
 {
 	"extends": "./tsconfig.base.json",
 	"compilerOptions": {
+		"allowImportingTsExtensions": true,
 		"lib": ["es2024", "dom"],
 		"types": ["bun"]
 	},
-	"include": ["*.ts", ".*.ts", "scripts", "packages/*/src"],
-	"exclude": ["packages/ui"]
+	"include": ["*.ts", ".*.ts", "scripts", ".omp/hooks", "packages/*/src"]
 }

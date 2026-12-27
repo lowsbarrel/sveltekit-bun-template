@@ -1,153 +1,151 @@
 import type { Ctx } from './lib/context';
 import type { Files } from './lib/files';
-import { allowList, type Violation } from './lib/report';
-
-export const workspaces = (files: Files) =>
-	files.list.flatMap((p) => {
-		const ws = /^((?:packages|apps)\/[^/]+)\/package\.json$/.exec(p)?.[1];
-		return ws ? [ws] : [];
-	});
-
-const eachSrc = (files: Files, ...suffixes: string[]) =>
-	workspaces(files).flatMap((ws) => files.under(`${ws}/src`, ...suffixes));
+import type { Violation } from './lib/report';
 
 const whole = (file: string, msg: string): Violation => ({ file, line: 0, msg });
 
-const DB = 'apps/web/src/lib/server/db';
-const ISOLATE_DB = 'apps/web/tests/isolate-db.ts';
-
-export function isolateDbRule({ files }: Ctx): Violation[] {
-	const tables = new Set(
-		files.list
-			.filter(
-				(p) => p === `${DB}/schema.ts` || (p.startsWith(`${DB}/schema/`) && p.endsWith('.ts'))
-			)
-			.flatMap((p) =>
-				[...files.read(p).matchAll(/pgTable\(\s*['"]([a-z_]+)['"]/g)].map(([, t = '']) => t)
-			)
-	);
-	const list = files.has(ISOLATE_DB) ? files.read(ISOLATE_DB) : '';
-	return [...tables]
-		.filter((table) => !new RegExp(`["'\`]${table}["'\`]`).test(list))
-		.map((table) =>
-			whole(
-				ISOLATE_DB,
-				`table "${table}" is missing from the TRUNCATE list (it leaks rows between tests)`
-			)
-		);
+function linesOf(
+	files: Files,
+	path: string,
+	flag: (line: string, at: number) => string | undefined
+): Violation[] {
+	return files
+		.read(path)
+		.split('\n')
+		.flatMap((line, i) => {
+			const msg = flag(line, i);
+			return msg === undefined ? [] : [{ file: path, line: i + 1, msg }];
+		});
 }
 
 export function lockfileRule({ files }: Ctx): Violation[] {
 	return files.has('bun.lock') && !/^\s*"lockfileVersion": 1,/m.test(files.read('bun.lock'))
-		? [whole('bun.lock', 'lockfileVersion must stay 1 - Dependabot cannot read 2 yet')]
+		? [whole('bun.lock', 'lockfileVersion must stay 1: Dependabot cannot read 2 yet')]
 		: [];
 }
 
-export function sMaxageRule({ files }: Ctx): Violation[] {
-	return files
-		.under('apps/web/src/routes/app', '.ts', '.svelte')
-		.filter((p) => files.read(p).includes('s-maxage'))
-		.map((p) =>
-			whole(p, 'authenticated route sets s-maxage - never cache behind the auth boundary')
-		);
-}
-
-export function jsonLdRule({ files }: Ctx): Violation[] {
-	return eachSrc(files, '.ts', '.svelte')
-		.filter(
-			(p) => files.read(p).includes('application/ld+json') && !files.read(p).includes('\\u003c')
-		)
-		.map((p) => whole(p, 'JSON-LD is serialized without escaping < as \\u003c'));
-}
-
-const HTML = allowList('scripts/repo-rules.ts', 'html', {
-	'apps/web/src/lib/components/seo/Seo.svelte': 'ld+json script tag, payload escaped',
-	'apps/web/src/routes/(marketing)/blog/[slug]/+page.svelte': 'markdown rendered at build time'
-});
-
-export function htmlRule({ files }: Ctx): Violation[] {
-	return eachSrc(files, '.svelte')
-		.filter((p) => /\{@html\b/.test(files.read(p)) && !HTML.has(p))
-		.map((p) => whole(p, '{@html} outside the allow-list - sanitize the input or render text'));
-}
-
 export function barrelRule({ files }: Ctx): Violation[] {
-	return eachSrc(files, '/index.ts', '/index.js').map((p) =>
-		whole(p, 'barrel file - import the concrete module instead')
-	);
+	return files.list
+		.filter((p) => /^(?:apps|packages)\/[^/]+\/src\/(?:.+\/)?index\.[jt]s$/.test(p))
+		.map((p) => whole(p, 'barrel file: import the concrete module instead'));
 }
 
 export function selfFetchRule({ files }: Ctx): Violation[] {
-	return workspaces(files)
-		.filter((ws) => ws.startsWith('apps/'))
-		.flatMap((app) =>
-			files.under(
-				`${app}/src/routes`,
-				'/+page.server.ts',
-				'/+layout.server.ts',
-				'/+page.ts',
-				'/+layout.ts'
-			)
+	return files.list
+		.filter((p) =>
+			/^apps\/[^/]+\/src\/routes\/(?:.+\/)?\+(?:page|layout)(?:\.server)?\.ts$/.test(p)
 		)
 		.filter((p) => /fetch\(\s*[`'"]\//.test(files.read(p)))
-		.map((p) => whole(p, 'a load fetches its own endpoint - call the use case instead'));
+		.map((p) => whole(p, 'a load fetches its own endpoint: call the use case instead'));
 }
 
+const PROSE = /\.(?:ts|js|svelte|css|html|md|jsonc?|ya?ml|toml|sh)$/;
 const DASH = new RegExp('[\\u2013\\u2014]');
 
 export function dashRule({ files }: Ctx): Violation[] {
-	return [
-		...eachSrc(files, '.ts', '.svelte', '.js', '.css', '.md', '.json'),
-		...files.under('docs', '.md'),
-		...files.under('scripts', '.ts'),
-		...files.under('.agents', '.md'),
-		...workspaces(files)
-			.filter((ws) => ws.startsWith('apps/'))
-			.flatMap((app) => files.under(`${app}/messages`, '.json')),
-		...['AGENTS.md', 'README.md', 'README-IT.md', 'DESIGN.md'].filter((f) => files.has(f))
-	]
-		.filter((p) => !p.endsWith('worker-configuration.d.ts') && DASH.test(files.read(p)))
-		.map((p) => whole(p, 'em/en dash - use a plain ASCII hyphen "-"'));
+	return files.list
+		.filter((p) => PROSE.test(p))
+		.flatMap((p) =>
+			linesOf(files, p, (line) =>
+				DASH.test(line) ? 'em or en dash: use a plain ASCII hyphen "-"' : undefined
+			)
+		);
 }
 
-const stripStrings = (line: string) => line.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '');
-const CONFIG_COMMENT = 'comment in config - config carries none';
-
-const top = (files: Files, dir: string, test: RegExp) =>
-	files.list.filter((p) => {
-		const name = dir === '' ? p : p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : '/';
-		return !name.includes('/') && test.test(name);
-	});
+const HASH_CONFIG =
+	/\.(?:ya?ml|toml|sh)$|(?:^|[/.])Dockerfile$|(?:^|\/)(?:\.\w+ignore|CODEOWNERS)$/;
+const SLASH_CONFIG = /\.jsonc$|(?:^|\/)tsconfig[\w.]*\.json$/;
 
 export function configCommentsRule({ files }: Ctx): Violation[] {
-	const lines = (p: string, comment: (line: string, i: number) => boolean) =>
-		files
-			.read(p)
-			.split('\n')
-			.flatMap((line, i) =>
-				comment(stripStrings(line), i) ? [{ file: p, line: i + 1, msg: CONFIG_COMMENT }] : []
+	return files.list
+		.filter((p) => !p.startsWith('.agents/'))
+		.flatMap((p) => {
+			const comment = HASH_CONFIG.test(p)
+				? /^\s*#|\s#(?!\{)/
+				: SLASH_CONFIG.test(p)
+					? /\/\/|\/\*/
+					: undefined;
+			if (comment === undefined) return [];
+			return linesOf(files, p, (line, i) =>
+				!(i === 0 && line.startsWith('#!')) &&
+				comment.test(line.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ''))
+					? 'comment in config: delete it, and put any reason in the commit message or the docs'
+					: undefined
 			);
-	const hash = (line: string, i: number) =>
-		!(i === 0 && line.startsWith('#!')) && /^\s*#|\s#(?!\{)/.test(line);
-	const slash = (line: string) => /\/\/|\/\*/.test(line);
-	const dirs = ['', ...workspaces(files)];
-	return [
-		...[
-			...files.under('.github', '.yml', '.yaml', '.sh', 'CODEOWNERS'),
-			...['.gitignore'].filter((f) => files.has(f)),
-			...dirs.flatMap((ws) => top(files, ws, /\.(ya?ml|toml)$/))
-		].flatMap((p) => lines(p, hash)),
-		...dirs
-			.flatMap((ws) => top(files, ws, /\.jsonc$|^tsconfig[\w.]*\.json$/))
-			.flatMap((p) => lines(p, slash))
-	];
+		});
 }
 
-export function configJsRule({ files }: Ctx): Violation[] {
-	return ['', ...workspaces(files)]
-		.flatMap((ws) => [
-			...top(files, ws, /\.[cm]?js$/),
-			...files.under(ws === '' ? 'scripts' : `${ws}/scripts`, '.js', '.cjs', '.mjs')
-		])
-		.map((p) => whole(p, 'JavaScript config or script - write it in TypeScript'));
+const DIGEST = /@sha256:[0-9a-f]{64}\b/;
+const UNPINNED = 'not pinned: pin images by @sha256 digest and actions by full commit sha';
+const USES = /^\s*(?:-\s+)?uses:\s*['"]?([^\s'"]+)/;
+const IMAGE = /^\s*(?:-\s+)?image:\s*['"]?([^\s'"[]+)/;
+const TOOL_IMAGE = /uses:\s*(docker\/setup-(?:qemu|buildx)-action)@/;
+
+function unpinned(
+	files: Files,
+	path: string,
+	ref: RegExp,
+	pinned: (ref: string) => boolean
+): Violation[] {
+	return linesOf(files, path, (line) => {
+		const found = ref.exec(line)?.[1];
+		return found === undefined || pinned(found) ? undefined : `${found} is ${UNPINNED}`;
+	});
+}
+
+function unpinnedTools(files: Files, path: string): Violation[] {
+	const lines = files.read(path).split('\n');
+	return linesOf(files, path, (line, i) => {
+		const action = TOOL_IMAGE.exec(line)?.[1];
+		if (action === undefined) return undefined;
+		const next = lines.findIndex((other, at) => at > i && /^\s*- /.test(other));
+		return DIGEST.test(lines.slice(i, next === -1 ? undefined : next).join('\n'))
+			? undefined
+			: `the image ${action} runs is ${UNPINNED}`;
+	});
+}
+
+export function pinsRule({ files }: Ctx): Violation[] {
+	return files.list
+		.filter((p) => !p.startsWith('.agents/'))
+		.flatMap((p) => {
+			if (/(?:^|[/.])Dockerfile$/.test(p)) {
+				const stages = new Set(['scratch']);
+				return unpinned(files, p, /^FROM\s+(?:--\S+\s+)*(\S+.*)$/i, (from) => {
+					const [image = '', , stage] = from.split(/\s+/);
+					if (stage) stages.add(stage);
+					return DIGEST.test(image) || image.includes('${') || stages.has(image);
+				});
+			}
+			if (!/\.ya?ml$/.test(p)) return [];
+			return [
+				...unpinnedTools(files, p),
+				...unpinned(
+					files,
+					p,
+					USES,
+					(uses) => uses.startsWith('./') || /@[0-9a-f]{40}$/.test(uses) || DIGEST.test(uses)
+				),
+				...unpinned(files, p, IMAGE, (image) => DIGEST.test(image) || image.includes('${'))
+			];
+		});
+}
+
+const JS_CONFIG =
+	/(?:^|\/)(?:[\w.-]+\.config|\.dependency-cruiser)\.[cm]?js$|^(?:(?:apps|packages)\/[^/]+\/)?(?:scripts\/.+|[^/]+)\.[cm]?js$/;
+
+export function configsTsRule({ files }: Ctx): Violation[] {
+	return files.list
+		.filter((p) => JS_CONFIG.test(p))
+		.map((p) => whole(p, 'JavaScript config or script: write it in TypeScript'));
+}
+
+const HANDLE_ERROR =
+	/export\s+(?:const|(?:async\s+)?function)\s+handleError\b|export\s*\{[^}]*\bhandleError\b/;
+
+export function handleErrorRule({ files }: Ctx): Violation[] {
+	return files.list
+		.filter((p) => /^apps\/[^/]+\/src\/hooks\.server\.ts$/.test(p))
+		.filter((p) => !HANDLE_ERROR.test(files.read(p)))
+		.map((p) => whole(p, 'exports no handleError: unknown errors would leak internals'));
 }
