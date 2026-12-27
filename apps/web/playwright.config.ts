@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = '4173';
+const PORT = '4273';
 const origin = `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -12,7 +12,7 @@ export default defineConfig({
 		command: 'bun run build && bun ./build',
 		url: `${origin}/api/health`,
 		env: { PORT, ORIGIN: origin },
-		reuseExistingServer: !process.env['CI'],
+		reuseExistingServer: false,
 		timeout: 120_000
 	}
 });
