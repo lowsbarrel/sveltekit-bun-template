@@ -6,25 +6,17 @@
 	"js/ts.tsdk.path": "node_modules/typescript/lib",
 	"js/ts.tsdk.promptToUseWorkspaceVersion": true,
 	"svelte.enable-ts-plugin": true,
-	"tailwindCSS.experimental.configFile": "packages/ui/src/app.css",
-	"tailwindCSS.classFunctions": ["cn", "tv"],
 	"npm.packageManager": "bun",
 	"files.exclude": {
-		"**/.svelte-kit": true,
-		"**/.wrangler": true
+		"**/.svelte-kit": true
 	},
 	"search.exclude": {
-		"**/node_modules": true,
-		"**/drizzle/meta": true
-	},
-	"files.readonlyInclude": {
-		"apps/*/src/worker-configuration.d.ts": true,
-		"apps/*/src/lib/paraglide/**": true,
-		"apps/web/drizzle/**": true
+		"**/node_modules": true
 	},
 	"files.eol": "\n",
-	"oxc.useExecPath": true,
-	"vitest.nodeExecutable": "bun",
+	"oxc.path.node": "bun",
+	"oxc.path.oxlint": "node_modules/oxlint/bin/oxlint",
+	"vitest.nodeExecutable": "~/.local/share/mise/shims/bun",
 	"vitest.nodeExecArgs": ["--bun"],
 	"emeraldwalk.runonsave": {
 		"commands": [

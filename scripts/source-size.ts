@@ -1,19 +1,14 @@
 import ts from 'typescript';
+import { maskComments, type Comment } from './lib/comments';
 import type { Ctx } from './lib/context';
 import type { Violation } from './lib/report';
-import { workspaces } from './repo-rules';
-
-interface Comment {
-	pos: number;
-	text: string;
-}
 
 const MAX_LINES = 400;
 const MAX_COMMENTS = 2;
 const DIRECTIVE =
 	/^(oxlint-|check-svelte-ignore|@ts-|svelte-ignore|prettier-ignore|@vite-ignore|<reference\s|@type\s*\{|@satisfies\s*\{)/;
-const CONFIG = /^(\.dependency-cruiser\.ts|[\w.-]+\.config\.(js|ts|cjs))$/;
-const SOURCE = ['.ts', '.js', '.svelte', '.css'];
+const SUPPRESSION = /^(oxlint-disable|check-svelte-ignore)/;
+const REASONED = /\s--\s+\S.{9,}$/;
 
 function jsComments(code: string, offset = 0, kind = ts.ScriptKind.TS): Comment[] {
 	if (!/\/[/*]/.test(code)) return [];
@@ -109,40 +104,34 @@ function svelteComments(code: string): Comment[] {
 function commentsOf(file: string, code: string): Comment[] {
 	if (file.endsWith('.css')) return cssComments(code);
 	if (file.endsWith('.svelte')) return svelteComments(code);
-	return jsComments(code, 0, /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS);
-}
-
-function codeLines(code: string, comments: readonly Comment[]): number {
-	let masked = '';
-	let cursor = 0;
-	for (const c of [...comments].sort((a, b) => a.pos - b.pos)) {
-		if (c.pos < cursor) continue;
-		masked += code.slice(cursor, c.pos) + c.text.replace(/[^\n]/g, ' ');
-		cursor = c.pos + c.text.length;
-	}
-	masked += code.slice(cursor);
-	return masked.split('\n').filter((line) => line.trim() !== '').length;
+	return jsComments(code, 0, file.endsWith('.js') ? ts.ScriptKind.JS : ts.ScriptKind.TS);
 }
 
 export function sourceViolations(file: string, code: string): Violation[] {
-	if (file.endsWith('worker-configuration.d.ts')) return [];
 	const out: Violation[] = [];
 	const found = commentsOf(file, code);
-	const lines = codeLines(code, found);
+	const lines = maskComments(code, found)
+		.split('\n')
+		.filter((line) => line.trim() !== '').length;
 	if (lines > MAX_LINES)
 		out.push({
 			file,
 			line: 0,
-			msg: `${lines} lines of code - split it by responsibility (limit ${MAX_LINES})`
+			msg: `${lines} lines of code: split it by responsibility (limit ${MAX_LINES})`
 		});
-	const comments = found
-		.map((c) => ({
-			...c,
-			line: code.slice(0, c.pos).split('\n').length,
-			body: c.text.replace(/^(\/\/+!?|\/\*+!?|<!--)\s*/, '')
-		}))
-		.filter((c) => !DIRECTIVE.test(c.body))
-		.sort((a, b) => a.pos - b.pos);
+	const annotated = found.map((c) => ({
+		...c,
+		line: code.slice(0, c.pos).split('\n').length,
+		body: c.text.replace(/^(\/\/+!?|\/\*+!?|<!--)\s*/, '').replace(/\s*(\*\/|-->)\s*$/, '')
+	}));
+	for (const c of annotated)
+		if (SUPPRESSION.test(c.body) && !REASONED.test(c.body))
+			out.push({
+				file,
+				line: c.line,
+				msg: 'suppression without a reason: end it with " -- <why>" (10+ characters)'
+			});
+	const comments = annotated.filter((c) => !DIRECTIVE.test(c.body)).sort((a, b) => a.pos - b.pos);
 	const doc = comments.find((c) => /^(\/\/\/|\/\/!|\/\*\*|\/\*!)/.test(c.text));
 	const multi = comments.find(
 		(c, i) => c.text.includes('\n') || comments[i - 1]?.line === c.line - 1
@@ -151,38 +140,26 @@ export function sourceViolations(file: string, code: string): Violation[] {
 		out.push({
 			file,
 			line: doc.line,
-			msg: 'doc comment - delete it; names and types document the code'
+			msg: 'doc comment: delete it; names and types document the code'
 		});
 	else if (multi)
 		out.push({
 			file,
 			line: multi.line,
-			msg: 'multi-line comment - a comment is one line, if it exists at all'
+			msg: 'multi-line comment: cut it to one line or delete it'
 		});
 	if (comments.length > MAX_COMMENTS)
 		out.push({
 			file,
 			line: 0,
-			msg: `${comments.length} comments (limit ${MAX_COMMENTS}) - keep only the non-obvious constraints`
+			msg: `${comments.length} comments (limit ${MAX_COMMENTS}): keep only the non-obvious constraints`
 		});
 	return out;
 }
 
+// Skills are prose with samples, and semgrep fixtures carry the annotations semgrep reads.
 export function sourceSizeRule({ files }: Ctx): Violation[] {
-	const configs = (dir: string) =>
-		files.list.filter((p) => {
-			const name = dir === '' ? p : p.startsWith(`${dir}/`) ? p.slice(dir.length + 1) : '/';
-			return CONFIG.test(name);
-		});
-	const checked = [
-		...workspaces(files).flatMap((ws) => [
-			...['src', 'tests', 'e2e', 'smoke', 'scripts'].flatMap((dir) =>
-				files.under(`${ws}/${dir}`, ...SOURCE)
-			),
-			...configs(ws)
-		]),
-		...files.under('scripts', '.ts'),
-		...configs('')
-	];
-	return checked.flatMap((file) => sourceViolations(file, files.read(file)));
+	return files.list
+		.filter((p) => /\.(?:ts|js|svelte|css)$/.test(p) && !/^\.(?:agents|semgrep)\//.test(p))
+		.flatMap((file) => sourceViolations(file, files.read(file)));
 }

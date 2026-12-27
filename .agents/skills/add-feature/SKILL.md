@@ -1,112 +1,79 @@
 ---
 name: add-feature
-description: Add a feature to this template end to end - database table, core use cases, repository, route adapter, UI, and tests - with authorization, rate limits, validation, and tests handled, and placed exactly where the hexagonal architecture expects. Clarifies real product decisions with the user before building. Includes the durable-execution (Cloudflare Workflows) + live-progress (SSE) variant. Use when asked to build/add a feature, a background job, a multi-step process, or a real-time UI.
+description: Add a feature, use case, page, endpoint or outbound adapter to this repo end to end, starting from the generators and ending with a green gate. Use when asked to build or add a feature, a use case, a page, an API endpoint or an integration with an outside service.
 ---
 
 # Add a feature
 
-Run every command from the repo root. Paths below are repo-relative.
+The recipe with its reasons is [docs/guides/adding-features.md](../../../docs/guides/adding-features.md): read it first.
+This file is the order of work. Run everything from the repo root.
 
-Build it so it's production-ready by default, following [AGENTS.md](../../../AGENTS.md):
-**route (inbound adapter) → use case in `packages/core` → port → repository/adapter**.
-Logic, authorization and validation live in the use case; failures are `AppError`s; UI
-strings go through Paraglide; visible elements come from `@template/ui`. Search the
-Catalog in AGENTS.md first and reuse existing use cases, ports and components.
+## 1. Ask only what changes the build
 
-## Clarify first - ask, don't guess
+Look in the Catalog of [AGENTS.md](../../../AGENTS.md) for a use case, port or component to reuse. Then settle with the
+owner what the request leaves open and the code cannot answer:
 
-The user knows the product; you know the code. When the request leaves any of these open and
-you can't infer it safely, **ask the user** (`AskUserQuestion`) rather than pick for them -
-each one changes what you build:
+- Who may do it? The template has no identity: the first feature that needs one needs a decision (step 6).
+- Must the data survive a restart? The template has no database either: same.
+- Can it be undone? If not, the page asks before it acts.
+- Does it call an outside service? Then it needs a port, an adapter and a deadline.
 
-- **Who is allowed to do this?** → actor-scoping (owning the row is the permission, like
-  `todos`) vs an org role check via `requirePermission` (like `notes`). A new capability
-  adds a statement in `packages/core/src/organizations/domain.ts`.
-- **Is the data one user's, or shared by the whole organization?** → user-scoped vs
-  org-scoped table (`organization_id`). See
-  [docs/architecture/multi-tenancy.md](../../../docs/architecture/multi-tenancy.md).
-- **Public or signed-in?** → prerendered `apps/web/src/routes/(marketing)/` (add it to the
-  sitemap) vs behind the auth boundary in `apps/web/src/routes/app/`.
-- **Does it cost money or consume a quota?** → a plan limit via `requireWithinLimit`
-  (drive the **`add-plan`** skill for the limit itself).
-- **Does it email a caller-chosen address, call a third party, or do slow/multi-step
-  work?** → it needs a rate limit (`rateLimit` port), an adapter behind a port, and
-  possibly a Workflow + SSE (below).
-- **Is it destructive or irreversible?** → confirm in the UI; consider a soft delete.
+State the assumptions you made.
 
-State the assumptions you did make, so the user can correct them.
+## 2. Generate
 
-## Build it
+```sh
+bun run feature:new widgets                  # the core feature, its fakes and its spec
+# shape its domain.ts now: usecase:new and adapter:new build on it
+bun run usecase:new widgets rename-widget    # one more use case; the verb decides its shape
+bun run adapter:new inventory-api widgets    # an HTTP adapter for the feature's store port, after the use cases
+bun run route:new 'widgets/[id]'             # a page; add --endpoint for a JSON handler
+```
 
-Full worked walkthrough (real code from `todos`):
-[docs/guides/adding-features.md](../../../docs/guides/adding-features.md). In short, for a
-feature `<feature>` (plural):
+Feature names are plural or mass nouns in kebab-case, use cases are `<verb>-<noun>`. The generators refuse to overwrite
+and print what is left to do: `bun install` when they added zod to a package, and the wiring. Skip the ones the task does
+not need. `adapter:new` refuses a port method that was reshaped by hand: run it before you change signatures, or write
+that adapter yourself.
 
-1. **Table** - in `apps/web/src/lib/server/db/schema.ts` (singular snake_case, spread
-   `timestamps`, owner or `organization_id` foreign key; money via `decimalNumeric`).
-   `bun run db:generate` + `bun run db:migrate`, **and add the table to
-   `apps/web/tests/isolate-db.ts`**.
-2. **Core feature** - `packages/core/src/<feature>/`:
-   - `domain.ts`: entity, constants, rules (no framework imports).
-   - `ports.ts`: the repository interface and a `<Feature>Ports` bag (plus `billing`,
-     `organizations`, `rateLimit`, `defer`... as needed).
-   - `validation.ts`: zod schemas born here, never derived from the table.
-   - `service.ts`: use cases `fn(ports, actor, input: unknown)` that `parse` the input,
-     authorize (actor scoping, or `requireMember` / `requirePermission` from
-     `../organizations/service`), call ports, throw `AppError`. Metered? `requireWithinLimit`.
-   - `packages/core/package.json` exports `./*`, so `@template/core/<feature>/service`
-     resolves with no edit (no barrel files).
-3. **Repository + wiring** - implement the port with Drizzle in
-   `apps/web/src/lib/server/db/repositories/<feature>.ts` (map rows to entities), register
-   it in `repositories()` in `apps/web/src/lib/server/db/repo.ts`, then add the feature to
-   `Ports` and `buildPorts` in `apps/web/src/lib/server/ports.ts`. Only staleness-tolerant
-   reads use `dbCached`.
-4. **Route** - thin `+page.server.ts` / `+server.ts` under `apps/web/src/routes/app/(main)/...`
-   that calls one use case. Loads use `actorLoad`, JSON endpoints `actorJson`
-   (both `#lib/server/http.js`, which also has `activeOrganizationId(locals)` for
-   org-scoped loads); actions use `formAction` (`#lib/server/form-action.js`). Each
-   hands you `(ctx, { actor, event })` (`formAction` adds `form`) and maps `AppError`
-   to the response. See `apps/web/src/routes/app/(main)/+page.server.ts` (todos) and
-   `apps/web/src/routes/app/(main)/notes/+page.server.ts` (org-scoped).
-5. **UI** - `+page.svelte` with primitives from `@template/ui/components/ui/<Name>.svelte` and
-   semantic tokens only ([DESIGN.md](../../../DESIGN.md)); plain `use:enhance` forms
-   that say `update({ reset: true | false })` explicitly (no form library). Strings via `m.*()`: add keys to
-   `apps/web/messages/en.json`, then `bun run generate`.
-6. **Tests** - pure specs beside the core files (`packages/core/src/<feature>/*.spec.ts`,
-   `node` project, fast-check over the schemas) and a `workers`-project
-   integration spec `apps/web/src/lib/server/<feature>.spec.ts` that builds real ports with
-   `buildPorts(env)` against Postgres (**including the authorization and cross-user / cross-org cases**).
-   HTTP behaviour goes in `apps/web/e2e/`.
-7. **Catalog** - `bun run catalog` to regenerate the Catalog in AGENTS.md.
+## 3. Fill in, from the inside out
 
-## Production-readiness pass (before you call it done)
+1. `packages/core/src/<feature>/domain.ts`: entities, constants, rules. No clock, no ids, no chance, no I/O.
+2. `ports.ts`: what the use cases need from outside, in the words of the feature, not of the service behind it.
+3. `validation.ts`: the zod schemas of the inputs, with a bound on every text and list.
+4. `service.ts`: `fn(ports, input: unknown)`. `parse(schema, input)` comes first, unknown ids are `not_found`, every
+   failure is an `AppError`.
+5. `testing.ts` and `service.spec.ts`: in-memory fakes of the ports, then one case per rule: right input, refused input,
+   unknown id, a port that fails.
+6. `packages/adapters/src/<service>/`: implements the port. JSON over HTTP goes through `jsonClient`
+   (`packages/adapters/src/http/json-client.ts`, written by the first `adapter:new`), anything else through `send` in
+   `client.ts` beside it, with a signal that ends the call. Answers are validated before use.
+7. `apps/web/src/lib/server/container.ts`: one key per feature with its ports. A new variable goes in
+   `apps/web/src/env.ts` and `.env.example`.
+8. `apps/web/src/routes/`: the route calls one use case. A load uses `container.<feature>`, a form action `formAction`,
+   a `+server.ts` `endpoint`. No rule, no zod and no second write here.
+9. The page follows [DESIGN.md](../../../DESIGN.md). It starts with a `<title>` and an `<h1>`; controls come from
+   `packages/ui/src/components/`, and one that is missing is written there first.
+10. `apps/web/e2e/`: the main path through the built app, when there is a new page or endpoint.
 
-- [ ] Authorization is in the **use case**, not the route (actor/org scoping or `requirePermission`)
-- [ ] Input is validated with a zod schema in `validation.ts`, `parse`d in the use case
-- [ ] A **rate limit** guards any public or expensive endpoint (`rateLimit` port backed by
-      the `RATE_LIMITER` binding → `AppError('rate_limited', ...)`); mail-to-a-stranger
-      endpoints get a strict custom rule
-- [ ] Metered resources call `requireWithinLimit` (`limit_reached` → 402)
-- [ ] Failures are `AppError`s; the route converts with `actorLoad` / `actorJson` / `formAction`
-- [ ] Outbound clients sit behind a port in `apps/web/src/lib/server/adapters/`
-- [ ] User-facing text goes through Paraglide; UI comes from `@template/ui`
-- [ ] The table is in `apps/web/tests/isolate-db.ts`; migrations are **generated**, not hand-edited
-- [ ] The authorization tests exist and pass; `bun run catalog` is up to date
-- [ ] `bun run lint && bun run typecheck && bun run check:invariants && bun run check:deps &&
-bun run check:unused && bun run check:dupes && bun run test && bun run test:e2e` are green
+## 4. Gate
 
-When it's green, land it through a branch + PR (AGENTS.md "Git & PRs") so CI gates
-it - don't commit to `main` unless the user asks.
+```sh
+bun run catalog
+bun run format
+bun run lint && bun run typecheck && bun run check:invariants && bun run check:secrets
+bun run check:deps && bun run check:unused && bun run check:dupes
+bun run test && bun run test:e2e
+```
 
-## Long-running work (durable execution + live progress)
+A finding is fixed where it is born. An allow-list entry needs a reason that is still true in six months. For a new page,
+finish with the `web-qa` skill on that page.
 
-Slow, multi-step, retryable, or scheduled work - reports, uploads, slow APIs - is a
-**Cloudflare Workflow** with progress streamed over **SSE** (short request, idempotent
-retries, no Durable Objects). **Read [references/durable-execution-sse.md](references/durable-execution-sse.md)**
-for the full blueprint (job table → core use cases → idempotent Workflow → DB-polling SSE
-endpoint → `eventStream` UI) and adapt it. Key constraints: steps orchestrate only and are
-idempotent (fresh `buildPorts(env)` each); the SSE endpoint reads through `db` (never
-`dbCached`); add the `workflows` binding to `apps/web/wrangler.jsonc` + `bun run generate` +
-re-export the class from `apps/web/src/worker.ts`; never `s-maxage` an authenticated SSE
-route. For LLM token streaming, use the AI SDK's `toUIMessageStreamResponse()` instead
-([docs/architecture/cloudflare.md](../../../docs/architecture/cloudflare.md#ai)).
+## 5. Report
+
+Say what was built, the assumptions, what was not done, and paste the result of each command you ran.
+
+## 6. When it needs something the template does not have
+
+A database, identity, a second app or a worker is a decision of the owner, not of the feature. Propose it, record it in
+`docs/decisions/` from `docs/decisions/template.md`, and follow
+[docs/guides/adding-packages.md](../../../docs/guides/adding-packages.md).

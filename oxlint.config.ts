@@ -1,31 +1,17 @@
+import { RESTRICTIONS } from './scripts/lint-restrictions.ts';
 import { defineConfig } from 'oxlint';
 
-const CLIENT_SDK_IMPORTS = [
-	'postgres',
-	'drizzle-orm',
-	'drizzle-orm/**',
-	'better-auth',
-	'better-auth/**',
-	'@better-auth/**',
-	'aws4fetch',
-	'creem',
-	'creem/**',
-	'ai',
-	'@ai-sdk/**',
-	'workers-ai-provider'
-];
+const ADAPTER_SDKS = ['@opentelemetry/**'];
 
-const CLIENT_SDK_MESSAGE =
-	'Client SDKs live behind one adapter port in an adapter home (apps/web/src/lib/server/adapters|db); import it there.';
+const SDK_IMPORTS = {
+	group: ADAPTER_SDKS,
+	message:
+		'SDKs live in packages/adapters behind a port in packages/core: import the SDK there and inject the port.'
+};
 
-const ADAPTER_HOMES = [
-	'apps/web/src/lib/server/adapters/**',
-	'apps/web/src/lib/server/db/**',
-	'apps/web/src/lib/server/container.ts',
-	'apps/web/src/lib/server/ports.ts'
-];
+const TOOLING = ['scripts/**', '**/e2e/**'];
 
-const TOOLING = ['scripts/**', 'apps/*/scripts/**', '**/e2e/**', '**/smoke/**', '**/*.spec.ts'];
+const TOOLING_AND_SPECS = [...TOOLING, '**/*.spec.ts'];
 
 const EFFICIENCY_RULES = [
 	'no-array-concat-in-loop',
@@ -93,41 +79,73 @@ const TS_STRICT_STYLISTIC =
 	'no-array-constructor no-unused-expressions no-useless-constructor no-empty-function typescript/await-thenable typescript/no-array-delete typescript/no-base-to-string typescript/no-confusing-void-expression typescript/no-deprecated typescript/no-duplicate-enum-values typescript/no-duplicate-type-constituents typescript/no-dynamic-delete typescript/no-empty-object-type typescript/no-explicit-any typescript/no-extra-non-null-assertion typescript/no-extraneous-class typescript/no-floating-promises typescript/no-for-in-array typescript/no-generated-empty-object-type typescript/no-implied-eval typescript/no-invalid-void-type typescript/no-meaningless-void-operator typescript/no-misused-new typescript/no-misused-promises typescript/no-misused-spread typescript/no-mixed-enums typescript/no-non-null-asserted-nullish-coalescing typescript/no-non-null-asserted-optional-chain typescript/no-non-null-assertion typescript/no-redundant-type-constituents typescript/no-require-imports typescript/no-this-alias typescript/no-unnecessary-boolean-literal-compare typescript/no-unnecessary-condition typescript/no-unnecessary-template-expression typescript/no-unnecessary-type-arguments typescript/no-unnecessary-type-assertion typescript/no-unnecessary-type-constraint typescript/no-unnecessary-type-conversion typescript/no-unnecessary-type-parameters typescript/no-unsafe-argument typescript/no-unsafe-assignment typescript/no-unsafe-call typescript/no-unsafe-declaration-merging typescript/no-unsafe-enum-assignment typescript/no-unsafe-enum-comparison typescript/no-unsafe-function-type typescript/no-unsafe-member-access typescript/no-unsafe-return typescript/no-unsafe-unary-minus typescript/no-useless-default-assignment typescript/no-wrapper-object-types typescript/only-throw-error typescript/prefer-as-const typescript/prefer-literal-enum-member typescript/prefer-namespace-keyword typescript/prefer-promise-reject-errors typescript/prefer-reduce-type-parameter typescript/prefer-return-this-type typescript/related-getter-setter-pairs typescript/require-await typescript/triple-slash-reference typescript/unbound-method typescript/unified-signatures typescript/use-unknown-in-catch-callback-variable typescript/adjacent-overload-signatures typescript/array-type typescript/ban-tslint-comment typescript/class-literal-property-style typescript/consistent-generic-constructors typescript/consistent-indexed-object-style typescript/consistent-type-assertions typescript/consistent-type-definitions typescript/dot-notation typescript/no-confusing-non-null-assertion typescript/no-inferrable-types typescript/non-nullable-type-assertion-style typescript/prefer-find typescript/prefer-for-of typescript/prefer-function-type typescript/prefer-includes typescript/prefer-nullish-coalescing typescript/prefer-regexp-exec typescript/prefer-string-starts-ends-with';
 
 const HOUSE =
-	'no-console default-param-last no-shadow typescript/consistent-return typescript/consistent-type-exports typescript/consistent-type-imports typescript/no-import-type-side-effects typescript/no-unnecessary-qualifier typescript/no-useless-empty-export typescript/require-array-sort-compare array-callback-return default-case-last guard-for-in logical-assignment-operators no-caller no-constructor-return no-else-return no-eval no-extend-native no-implicit-coercion no-lonely-if no-new-func no-param-reassign no-promise-executor-return no-proto no-return-assign no-script-url no-self-compare no-sequences no-template-curly-in-string no-unneeded-ternary no-unreachable-loop no-useless-call no-useless-computed-key no-useless-concat no-useless-rename no-useless-return no-warning-comments object-shorthand operator-assignment prefer-arrow-callback prefer-exponentiation-operator prefer-numeric-literals prefer-object-has-own prefer-object-spread prefer-template radix symbol-description yoda';
+	'no-console default-param-last no-shadow typescript/consistent-return typescript/consistent-type-exports typescript/consistent-type-imports typescript/no-import-type-side-effects typescript/no-unnecessary-qualifier typescript/no-useless-empty-export typescript/require-array-sort-compare array-callback-return default-case-last guard-for-in logical-assignment-operators no-caller no-constructor-return no-else-return no-eval no-extend-native no-implicit-coercion no-lonely-if no-new-func no-param-reassign no-promise-executor-return no-proto no-return-assign no-script-url no-self-compare no-sequences no-template-curly-in-string no-unneeded-ternary no-unreachable-loop no-useless-call no-useless-computed-key no-useless-concat no-useless-rename no-useless-return no-warning-comments object-shorthand operator-assignment prefer-arrow-callback prefer-exponentiation-operator prefer-numeric-literals prefer-object-has-own prefer-object-spread prefer-template radix symbol-description yoda template/no-undef-init';
 
 const SVELTE_RECOMMENDED =
-	'infinite-reactive-loop no-export-load-in-svelte-module-in-kit-pages no-immutable-reactive-statements no-inner-declarations no-reactive-functions no-reactive-literals no-reactive-reassign no-store-async no-svelte-internal no-unnecessary-state-wrap prefer-svelte-reactivity prefer-writable-derived require-event-dispatcher-types';
+	'no-export-load-in-svelte-module-in-kit-pages no-inner-declarations no-svelte-internal no-unnecessary-state-wrap prefer-svelte-reactivity prefer-writable-derived require-event-dispatcher-types';
 
-const SVELTE_HOUSE =
-	'derived-has-same-inputs-outputs no-conflicting-module-names no-ignored-unsubscribe prefer-derived-over-derived-by require-stores-init';
+const SVELTE_HOUSE = 'no-conflicting-module-names prefer-derived-over-derived-by';
 
 const errors = (names: string, prefix = '') =>
 	Object.fromEntries(names.split(' ').map((rule) => [`${prefix}${rule}`, 'error' as const]));
 
-const UI_LIBRARY_IMPORTS = ['bits-ui', 'bits-ui/**', 'clsx', 'tailwind-merge'];
+const FETCH_GLOBAL = {
+	name: 'fetch',
+	message:
+		'Outbound HTTP goes through packages/adapters/src/http behind a port in packages/core, never the global fetch.'
+};
 
-const UI_HOME = 'packages/ui is the home of every visible element';
+const STORAGE_GLOBALS = ['localStorage', 'sessionStorage'].map((name) => ({
+	name,
+	message:
+		'No browser storage: state lives on the server or in the URL. Keep it in $state or a URL search param read from page.url.searchParams.'
+}));
+
+const KIT_IMPORTS = [
+	{
+		group: ['$lib', '$lib/**'],
+		message: 'src/lib is imported as #lib/*.js (the app package.json subpath import), never $lib.'
+	},
+	{
+		group: ['$env/**'],
+		message: 'Env vars are declared in src/env.ts and read from $app/env/private, never $env.'
+	},
+	{
+		group: ['svelte/store', '$app/stores'],
+		message: 'Use runes ($state, $derived) and $app/state instead of stores.'
+	}
+];
+
+const KIT_PATHS = [
+	{
+		name: '$app/navigation',
+		importNames: ['invalidate', 'invalidateAll'],
+		message: 'Reload page data with refreshAll() from $app/navigation.'
+	}
+];
 
 export default defineConfig({
-	plugins: ['typescript', 'unicorn'],
-	jsPlugins: ['eslint-plugin-svelte', { name: 'unicorn-js', specifier: 'eslint-plugin-unicorn' }],
+	plugins: ['typescript', 'unicorn', 'oxc', 'vitest'],
+	jsPlugins: [
+		'eslint-plugin-svelte',
+		{ name: 'unicorn-js', specifier: 'eslint-plugin-unicorn' },
+		'./scripts/lint-rules.ts'
+	],
 	categories: { correctness: 'off' },
 	options: { typeAware: true },
 	env: { builtin: true, browser: true, node: true },
-	ignorePatterns: [
-		'apps/web/drizzle/**',
-		'**/paraglide/**',
-		'**/worker-configuration.d.ts',
-		'.agents/**',
-		'.claude/**',
-		'.semgrep/tests/**'
-	],
+	ignorePatterns: ['.agents/**', '.claude/**', '.semgrep/tests/**'],
 	rules: {
 		...errors(ESLINT_RECOMMENDED),
 		...errors(TS_STRICT_STYLISTIC),
 		...errors(HOUSE),
 		...errors(SVELTE_RECOMMENDED, 'svelte/'),
-		'svelte/no-inspect': 'warn',
+		'svelte/no-inspect': 'error',
+		...errors(
+			'oxc/missing-throw oxc/const-comparisons oxc/uninvoked-array-callback unicorn/no-thenable unicorn/no-invalid-remove-event-listener vitest/no-focused-tests vitest/no-disabled-tests'
+		),
+		'unicorn/filename-case': ['error', { case: 'kebabCase' }],
+		'unicorn/catch-error-name': ['error', { name: 'error', ignore: ['^caught$'] }],
 		'typescript/ban-ts-comment': ['error', { minimumDescriptionLength: 10 }],
 		'typescript/no-namespace': ['error', { allowDeclarations: true }],
 		'typescript/restrict-plus-operands': [
@@ -148,10 +166,12 @@ export default defineConfig({
 		],
 		eqeqeq: ['error', 'always', { null: 'ignore' }],
 		'max-depth': ['error', 4],
+		'no-restricted-globals': ['error', FETCH_GLOBAL, ...STORAGE_GLOBALS],
 		'no-restricted-imports': [
 			'error',
-			{ patterns: [{ group: CLIENT_SDK_IMPORTS, message: CLIENT_SDK_MESSAGE }] }
+			{ paths: KIT_PATHS, patterns: [SDK_IMPORTS, ...KIT_IMPORTS] }
 		],
+		'template/restricted-syntax': ['error', ...RESTRICTIONS],
 		...Object.fromEntries(
 			EFFICIENCY_RULES.map((rule) => [
 				NATIVE_UNICORN[rule] ? `unicorn/${rule}` : `unicorn-js/${rule}`,
@@ -161,7 +181,7 @@ export default defineConfig({
 	},
 	overrides: [
 		{
-			files: ['**/*.ts', '**/*.tsx', '**/*.mts', '**/*.cts'],
+			files: ['**/*.ts'],
 			rules: {
 				...Object.fromEntries(
 					'constructor-super getter-return no-class-assign no-const-assign no-dupe-class-members no-dupe-keys no-func-assign no-import-assign no-new-native-nonconstructor no-obj-calls no-redeclare no-setter-return no-this-before-super no-unreachable no-unsafe-negation no-with'
@@ -176,35 +196,23 @@ export default defineConfig({
 			rules: { 'no-inner-declarations': 'off', 'no-self-assign': 'off' }
 		},
 		{
-			files: ['packages/errors/src/log.ts', ...TOOLING, '**/*.config.ts'],
+			files: ['packages/errors/src/log.ts', 'scripts/**'],
 			rules: { 'no-console': 'off' }
 		},
 		{
-			files: ['apps/web/src/lib/server/**', 'packages/core/src/**'],
-			excludeFiles: [...ADAPTER_HOMES, ...TOOLING],
-			rules: {
-				'no-restricted-globals': [
-					'error',
-					{ name: 'fetch', message: 'Use an adapter port instead of the global fetch.' }
-				]
-			}
+			files: ['packages/adapters/src/http/**', ...TOOLING_AND_SPECS],
+			rules: { 'no-restricted-globals': ['error', ...STORAGE_GLOBALS] }
 		},
 		{
-			files: [
-				...ADAPTER_HOMES,
-				'apps/*/src/hooks.server.ts',
-				'apps/web/src/lib/auth-client.ts',
-				'apps/*/tests/**',
-				...TOOLING
-			],
-			rules: { 'no-restricted-imports': 'off' }
+			files: ['packages/adapters/**', ...TOOLING_AND_SPECS],
+			rules: { 'no-restricted-imports': ['error', { paths: KIT_PATHS, patterns: KIT_IMPORTS }] }
 		},
 		{
 			files: ['**/*.spec.ts'],
 			rules: { 'no-empty': ['error', { allowEmptyCatch: true }] }
 		},
 		{
-			files: ['**/*.svelte', '**/*.svelte.ts'],
+			files: ['**/*.svelte'],
 			rules: Object.fromEntries(
 				'no-unsafe-assignment no-unsafe-argument no-unsafe-call no-unsafe-member-access no-unsafe-return no-unnecessary-condition no-confusing-void-expression prefer-nullish-coalescing no-redundant-type-constituents'
 					.split(' ')
@@ -214,20 +222,6 @@ export default defineConfig({
 		{
 			files: ['**/*.svelte'],
 			rules: errors(SVELTE_HOUSE, 'svelte/')
-		},
-		{
-			files: ['apps/*/src/**/*.svelte'],
-			rules: {
-				'no-restricted-imports': [
-					'error',
-					{
-						patterns: [
-							{ group: CLIENT_SDK_IMPORTS, message: CLIENT_SDK_MESSAGE },
-							{ group: UI_LIBRARY_IMPORTS, message: `${UI_HOME}: import its component instead.` }
-						]
-					}
-				]
-			}
 		}
 	]
 });

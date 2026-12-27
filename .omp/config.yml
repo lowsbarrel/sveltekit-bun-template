@@ -1,0 +1,3 @@
+ttsr:
+  disabledRules:
+    - ts-set-map

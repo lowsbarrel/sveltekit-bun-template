@@ -5,19 +5,14 @@ pre-commit:
       run: bun fmt --staged
     - name: oxlint
       glob: '*.{js,ts,svelte}'
-      run: bunx oxlint {staged_files}
+      run: bunx oxlint --deny-warnings --report-unused-disable-directives-severity=error {staged_files}
     - name: svelte
       glob: '*.svelte'
       run: bun scripts/check-svelte.ts {staged_files}
     - name: secrets
-      run: bun run check:secrets
-    - name: i18n
-      glob: '*.{json,svelte,ts}'
-      run: bun scripts/check-invariants.ts i18n
-    - name: design
-      run: bun scripts/check-invariants.ts design
+      run: bun scripts/check-secrets.ts {staged_files}
     - name: catalog
-      run: bun scripts/check-invariants.ts catalog
+      run: bun scripts/check-invariants.ts --staged catalog
 
 commit-msg:
   jobs:
@@ -25,7 +20,7 @@ commit-msg:
       run: |
         subject="$(head -n1 {1})"
         case "$subject" in Merge\ *|fixup!\ *|squash!\ *) exit 0 ;; esac
-        echo "$subject" | grep -qE '^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9./-]+\))?!?: .+' \
+        echo "$subject" | grep -qE '^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9./-]+\))?!?: [^A-Z]+$' \
           || { echo "not Conventional Commits: $subject"; exit 1; }
         [ "${#subject}" -le 72 ] || { echo "subject over 72 characters"; exit 1; }
 
@@ -37,9 +32,9 @@ pre-push:
         piped: true
         jobs:
           - name: typecheck
-            run: SVELTE_CHECK_FLAGS=--incremental bun run typecheck
+            run: bun run typecheck
           - name: test
-            run: bunx --bun vitest run --changed "$(git rev-parse -q --verify '@{upstream}' || echo origin/HEAD)" --passWithNoTests
+            run: bun scripts/gate-lock.ts bunx --bun vitest run --changed "$(git rev-parse -q --verify '@{upstream}' || echo origin/HEAD)" --passWithNoTests
     - name: invariants
       run: bun run check:invariants
     - name: deps

@@ -1,21 +1,33 @@
-import { failFrom } from '@template/errors/http';
-import type { Actor } from '@template/core/organizations/domain';
 import type { RequestEvent } from '@sveltejs/kit';
-import { actorFromLocals } from './actor';
-import { requireCtx, type Ctx } from './container';
+import { AppError } from '@template/errors/app-error';
+import { failFrom } from '@template/errors/http';
+import { container, type Container } from './container.js';
 
-// A use case that returns nothing answers `{ ok: true }`; whatever it returns otherwise goes back as is.
+interface FormInput<E> {
+	fields: Record<string, string>;
+	form: FormData;
+	event: E;
+}
+
+async function readForm(request: Request): Promise<FormData> {
+	try {
+		return await request.formData();
+	} catch (error) {
+		throw new AppError('invalid', 'the form body cannot be decoded', { cause: error });
+	}
+}
+
 export function formAction<E extends RequestEvent, T>(
-	run: (ctx: Ctx, input: { actor: Actor; form: FormData; event: E }) => Promise<T | undefined>
+	run: (container: Container, input: FormInput<E>) => Promise<T | undefined>
 ) {
 	return async (event: E) => {
-		const actor = actorFromLocals(event.locals);
-		const ctx = requireCtx(event.locals);
 		try {
-			const form = await event.request.formData();
-			return (await run(ctx, { actor, form, event })) ?? { ok: true as const };
-		} catch (e) {
-			return failFrom(e);
+			const form = await readForm(event.request);
+			const fields: Record<string, string> = {};
+			for (const [name, value] of form) if (typeof value === 'string') fields[name] = value;
+			return (await run(container, { fields, form, event })) ?? { ok: true as const };
+		} catch (error) {
+			return failFrom(error);
 		}
 	};
 }

@@ -3,17 +3,20 @@ updates:
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/setup]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     commit-message:
       prefix: chore
       include: scope
+    groups:
+      actions:
+        patterns: ['*']
 
   - package-ecosystem: bun
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
     commit-message:
@@ -22,3 +25,18 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+      major:
+        update-types: [major]
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      images:
+        patterns: ['*']

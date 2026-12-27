@@ -1,6 +1,5 @@
 import { type Node, kid, kids, str, stringConstant, walk } from './ast';
-import { type Ref, type Scope, type Variable, patternIds } from './scope';
-import type { Context } from './template';
+import { type Context, type Ref, type Scope, type Variable, patternIds } from './scope';
 
 const PATTERN = /^(?:.+?Pattern|RestElement|SpreadProperty|ExperimentalRestProperty|Property)$/;
 const EXCLUDED_RUNES = new Set(['$props', '$derived']);
@@ -153,7 +152,7 @@ function domManipulating(c: Context) {
 				c.report(
 					'no-dom-manipulating',
 					member,
-					"Don't manipulate the DOM directly. The Svelte runtime can get confused if there is a difference between the actual DOM and the DOM expected by the Svelte runtime."
+					"Don't manipulate the DOM directly. The Svelte runtime can get confused if there is a difference between the actual DOM and the DOM expected by the Svelte runtime. Drive it from $state in the template instead."
 				);
 		}
 }

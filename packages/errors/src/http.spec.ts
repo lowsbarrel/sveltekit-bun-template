@@ -1,73 +1,137 @@
-import { isHttpError } from '@sveltejs/kit';
-import { afterEach, expect, it, vi } from 'vitest';
-import { AppError, FieldError } from './app-error';
-import { apiError, failFrom, handleError, httpError } from './http';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { z } from 'zod';
+import { AppError } from './app-error';
+import { apiError, failFrom, handleError } from './http';
 import { configureLog, type LogRecord } from './log';
+import { parse } from './parse';
 
-type Caught = Parameters<typeof handleError>[0];
-const unexpected = (error: unknown) =>
-	handleError({ kind: 'unknown', error, event: {} } as unknown as Caught);
+const records: LogRecord[] = [];
+const TRACE = 'a'.repeat(32);
 
-it('turns an AppError into a kit error with its status and code', () => {
-	try {
-		httpError(new AppError('forbidden', 'nope'));
-	} catch (error) {
-		expect(isHttpError(error, 403)).toBe(true);
-		expect((error as { body: App.Error }).body).toMatchObject({
-			message: 'nope',
-			code: 'forbidden'
-		});
-	}
-});
-
-it('rethrows anything that is not an AppError', () => {
-	const boom = new Error('boom');
-	expect(() => httpError(boom)).toThrow(boom);
-	expect(() => failFrom(boom)).toThrow(boom);
-});
-
-it('fails an action with the code, message and fields', () => {
-	const failure = failFrom(new FieldError({ title: 'Required' }));
-	expect(failure.status).toBe(400);
-	expect(failure.data).toEqual({
-		code: 'invalid',
-		message: 'title: Required',
-		fields: { title: 'Required' }
+beforeEach(() => {
+	records.length = 0;
+	configureLog({
+		sink: (_level, record) => void records.push(record),
+		context: () => ({ trace_id: TRACE })
 	});
-});
-
-it('answers an API client with JSON', async () => {
-	const response = apiError(new AppError('limit_reached', 'Upgrade'));
-	expect(response.status).toBe(402);
-	expect(await response.json()).toEqual({ code: 'limit_reached', message: 'Upgrade' });
-});
-
-it('keeps a known client error visible and masks and logs a crash', () => {
-	const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-	expect(unexpected(new AppError('conflict', 'taken'))).toEqual({
-		status: 409,
-		message: 'taken',
-		code: 'conflict'
-	});
-	expect(unexpected(new Error('secret detail'))).toMatchObject({
-		status: 500,
-		message: 'Internal error',
-		code: 'internal'
-	});
-	expect(spy).toHaveBeenCalledWith(expect.objectContaining({ event: 'unhandled_error' }));
-	spy.mockRestore();
 });
 
 afterEach(() => {
 	configureLog({});
 });
 
-it('returns the request trace as the crash id, so the error page finds the log line', () => {
-	const records: LogRecord[] = [];
-	configureLog({
-		sink: (_level, record) => void records.push(record),
-		context: () => ({ trace: 'ray-42' })
+type Caught = Parameters<typeof handleError>[0];
+
+const caught = (kind: string, error: unknown): Caught =>
+	({ kind, error, event: {} }) as unknown as Caught;
+
+function refused(run: () => unknown): unknown {
+	try {
+		return run();
+	} catch (error) {
+		return error;
+	}
+}
+
+it('gives a form the refused fields as codes and logs nothing', () => {
+	const error = refused(() => parse(z.object({ url: z.url() }), { url: 'x' }));
+	expect(failFrom(error)).toMatchObject({
+		status: 400,
+		data: { code: 'invalid', fields: { url: 'url' } }
 	});
-	expect(unexpected(new Error('boom'))).toMatchObject({ code: 'internal', id: 'ray-42' });
-	expect(records[0]).toMatchObject({ event: 'unhandled_error', id: 'ray-42', trace: 'ray-42' });
+	expect(records).toEqual([]);
+});
+
+it('answers an API caller with the status and only the code', async () => {
+	const response = apiError(new AppError('rate_limited', 'slow down, 10.0.0.1'));
+	expect(response.status).toBe(429);
+	expect(await response.json()).toEqual({ code: 'rate_limited' });
+	expect(records).toEqual([]);
+});
+
+it('rethrows what is not an AppError so the real bug still reaches the hook', () => {
+	expect(() => failFrom(new Error('boom'))).toThrow('boom');
+	expect(() => apiError(new Error('boom'))).toThrow('boom');
+});
+
+it('logs a server-side failure and answers with its reference, never its message', async () => {
+	const response = apiError(new AppError('internal', 'disk full on 10.0.0.1'));
+	expect(response.status).toBe(500);
+	expect(await response.json()).toEqual({ code: 'internal', id: TRACE });
+	expect(records).toMatchObject([
+		{
+			level: 'error',
+			event: 'unhandled_error',
+			errorId: TRACE,
+			error: { message: 'disk full on 10.0.0.1' }
+		}
+	]);
+});
+
+it('keeps the code of an error the app threw itself', async () => {
+	expect(await handleError(caught('app', { code: 'not_found' }))).toEqual({ code: 'not_found' });
+});
+
+it.each([
+	[401, 'unauthorized'],
+	[403, 'forbidden'],
+	[404, 'not_found'],
+	[413, 'too_large'],
+	[418, 'invalid']
+])('maps the %i SvelteKit raises itself to %s', async (status, code) => {
+	expect(await handleError(caught('framework', { status, message: 'x' }))).toEqual({ code });
+});
+
+it('hands a client error its own status back without logging it', async () => {
+	expect(await handleError(caught('unknown', new AppError('forbidden', 'admins only')))).toEqual({
+		status: 403,
+		message: 'Forbidden',
+		code: 'forbidden'
+	});
+	expect(records).toEqual([]);
+});
+
+it('answers an unexpected failure with a generic 500 and no internals', async () => {
+	const result = await handleError(caught('unknown', new Error('password=hunter2')));
+	expect(result).toEqual({ status: 500, message: 'Internal error', code: 'internal', id: TRACE });
+	expect(records).toMatchObject([{ event: 'unhandled_error', errorId: TRACE }]);
+});
+
+it.each([
+	[
+		'a refused connection',
+		Object.assign(new Error('Unable to connect'), { code: 'ConnectionRefused' })
+	],
+	[
+		'a connection failure behind another error',
+		new Error('query failed', {
+			cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' })
+		})
+	],
+	['a use case that says so', new AppError('unavailable', 'the queue does not answer')]
+])('answers %s with 503, a warning and not an incident', async (_, error) => {
+	expect(await handleError(caught('unknown', error))).toEqual({
+		status: 503,
+		message: 'Service Unavailable',
+		code: 'unavailable',
+		id: TRACE
+	});
+	expect(records).toMatchObject([{ level: 'warn', event: 'unavailable' }]);
+});
+
+it('mints a reference when there is no trace', async () => {
+	configureLog({ sink: (_level, record) => void records.push(record) });
+	const result = await handleError(caught('unknown', new Error('x')));
+	expect(result).toMatchObject({ id: records[0]?.['errorId'] });
+	expect(records[0]?.['errorId']).toMatch(/^[\da-f-]{36}$/);
+});
+
+it('treats an AppError that says internal as an incident', async () => {
+	expect(await handleError(caught('unknown', new AppError('internal', 'lost')))).toEqual({
+		status: 500,
+		message: 'Internal error',
+		code: 'internal',
+		id: TRACE
+	});
+	expect(records).toMatchObject([{ level: 'error', event: 'unhandled_error' }]);
 });

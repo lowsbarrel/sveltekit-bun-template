@@ -1,76 +1,54 @@
-import { building } from '$app/env';
+import { OTEL_EXPORTER_OTLP_ENDPOINT } from '$app/env/private';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
 import { sequence, type Handle } from '@sveltejs/kit/hooks';
-import { handleError } from '@template/errors/http';
-import { svelteKitHandler } from 'better-auth/svelte-kit';
-import { env } from 'cloudflare:workers';
-import { paraglideMiddleware } from '#lib/paraglide/server.js';
-import { createCtx } from '#lib/server/container.js';
-import { installTrace, withTrace } from '#lib/server/adapters/trace.js';
-import { rateLimiter } from '#lib/server/adapters/rate-limit.js';
+import { currentTrace, installTracing, serverSpan } from '@template/adapters/trace/trace';
+import { log } from '@template/errors/log';
 
-export { handleError };
+export { handleError } from '@template/errors/http';
 
-const SECURITY_HEADERS: Record<string, string> = {
-	'x-frame-options': 'DENY',
-	'x-content-type-options': 'nosniff',
-	'referrer-policy': 'strict-origin-when-cross-origin',
-	'permissions-policy': 'camera=(), microphone=(), geolocation=()',
-	'strict-transport-security': 'max-age=31536000'
+const stopTracing = installTracing('web', { endpoint: OTEL_EXPORTER_OTLP_ENDPOINT });
+process.once('sveltekit:shutdown', () => void stopTracing().finally(() => process.exit(0)));
+
+const HEALTH_ROUTE = '/api/health';
+
+const handleTrace: Handle = ({ event, resolve }) => {
+	const { method } = event.request;
+	const started = Date.now();
+	return serverSpan(method, event.route.id, async (respond) => {
+		const done = (status: number) => {
+			respond(status);
+			if (event.route.id === HEALTH_ROUTE && status < 400) return;
+			log.info('request', { method, status, ms: Date.now() - started });
+		};
+		try {
+			const response = await resolve(event);
+			done(response.status);
+			const trace = currentTrace();
+			if (trace) response.headers.set('x-request-id', trace.trace_id);
+			return response;
+		} catch (error) {
+			done(isRedirect(error) || isHttpError(error) ? error.status : 500);
+			throw error;
+		}
+	});
 };
 
-const handleSecurityHeaders: Handle = async ({ event, resolve }) => {
+const SECURITY_HEADERS = {
+	'x-content-type-options': 'nosniff',
+	'x-frame-options': 'DENY',
+	'referrer-policy': 'same-origin',
+	'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+	'cross-origin-opener-policy': 'same-origin'
+};
+
+const handleHeaders: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+	if (event.url.protocol === 'https:')
+		response.headers.set('strict-transport-security', 'max-age=31536000');
+	if (!response.headers.has('cache-control'))
+		response.headers.set('cache-control', 'private, no-store');
 	return response;
 };
 
-const handleRateLimit: Handle = async ({ event, resolve }) => {
-	if (building || event.url.pathname.startsWith('/api/webhooks/')) return resolve(event);
-	const limit = rateLimiter(env.RATE_LIMITER);
-	if (!(await limit(event.request.headers.get('cf-connecting-ip') ?? 'unknown'))) {
-		return Response.json(
-			{ message: 'Too many requests', code: 'rate_limited' },
-			{ status: 429, headers: { 'retry-after': '60' } }
-		);
-	}
-	return resolve(event);
-};
-
-const handleAuth: Handle = async ({ event, resolve }) => {
-	event.locals.ctx = null;
-	event.locals.user = null;
-	event.locals.session = null;
-	const { pathname } = event.url;
-	if (building || pathname === '/api/health' || pathname.startsWith('/api/webhooks/'))
-		return resolve(event);
-
-	const ctx = createCtx(event.url.origin);
-	event.locals.ctx = ctx;
-	const sessionData = await ctx.auth.api.getSession({ headers: event.request.headers });
-	if (sessionData) {
-		event.locals.user = sessionData.user;
-		event.locals.session = sessionData.session;
-	}
-	return svelteKitHandler({ event, resolve, auth: ctx.auth, building });
-};
-
-const handleParaglide: Handle = ({ event, resolve }) =>
-	paraglideMiddleware(event.request, ({ locale }) =>
-		resolve(event, {
-			transformPageChunk: ({ html }) => html.replace('%paraglide.lang%', locale)
-		})
-	);
-
-// The kit bundle carries its own copy of the logger, so the request trace is installed here, not in worker.ts.
-installTrace();
-
-const handleTrace: Handle = ({ event, resolve }) =>
-	withTrace(event.request.headers.get('cf-ray'), {}, () => resolve(event));
-
-export const handle = sequence(
-	handleTrace,
-	handleSecurityHeaders,
-	handleRateLimit,
-	handleAuth,
-	handleParaglide
-);
+export const handle = sequence(handleTrace, handleHeaders);

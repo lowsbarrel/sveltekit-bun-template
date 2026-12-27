@@ -23,4 +23,6 @@ for file in .github/rulesets/*.json; do
 		echo "ruleset $name created from $file"
 	fi
 done
+gh api -X PUT "repos/$repo/private-vulnerability-reporting" >/dev/null
+echo "private vulnerability reporting on"
 echo "done: $repo"

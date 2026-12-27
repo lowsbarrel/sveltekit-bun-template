@@ -18,17 +18,20 @@ permissions:
 jobs:
   semgrep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Test local rules
         run: >-
-          docker run --rm -v "$PWD:/src" -w /src
+          docker run --rm -v "$PWD:/src" -w /src --entrypoint sh
           semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
-          semgrep --metrics=off --test --config .semgrep/bun.yml .semgrep/tests/bun.ts
+          -c 'set -e; for rule in .semgrep/*.yml; do spec=".semgrep/tests/$(basename "$rule" .yml).ts"; test -f "$spec"; semgrep --metrics=off --test --config "$rule" "$spec"; done'
       - name: Scan
         run: >-
           docker run --rm -v "$PWD:/src" -w /src
@@ -46,7 +49,7 @@ jobs:
             semgrep.json
           if-no-files-found: error
       - if: vars.CODE_SCANNING == 'true'
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: semgrep.sarif
           category: semgrep

@@ -1,5 +1,5 @@
 import { type Node, kid, kids, programs, str, walk } from './ast';
-import type { Context } from './template';
+import type { Context } from './scope';
 
 interface Member {
 	name: string;
@@ -165,8 +165,8 @@ function check(c: Context, id: Node, annotation: Node) {
 			if (!usedBelow && !declared.has(m.name)) {
 				reported.add(path);
 				const message = parent.length
-					? `'${m.name}' in '${parent.join('.')}' is an unused property.`
-					: `'${m.name}' is an unused Props property.`;
+					? `'${m.name}' in '${parent.join('.')}' is an unused property. Use it or remove it from the type.`
+					: `'${m.name}' is an unused Props property. Use it or remove it from Props.`;
 				c.report('no-unused-props', id, message);
 				continue;
 			}

@@ -1,34 +1,42 @@
 import { catalogRule } from './catalog';
-import { designRule } from './check-design';
-import { i18nRule } from './check-i18n';
+import { featureFilesRule } from './feature-files';
+import { fieldCodesRule } from './field-codes';
 import type { Rule } from './lib/context';
+import { outboundBoundsRule } from './outbound-bounds';
 import {
 	barrelRule,
 	configCommentsRule,
-	configJsRule,
+	configsTsRule,
 	dashRule,
-	htmlRule,
-	isolateDbRule,
-	jsonLdRule,
+	handleErrorRule,
 	lockfileRule,
-	sMaxageRule,
+	pinsRule,
 	selfFetchRule
 } from './repo-rules';
+import { routeLogicRule } from './route-logic';
+import { silentCatchRule } from './silent-catch';
 import { sourceSizeRule } from './source-size';
+import { specMocksRule } from './test-doubles';
+import { unknownParsedRule } from './unknown-parsed';
+import { workflowTrustRule } from './workflow-trust';
 
 export const RULES: Record<string, Rule> = {
-	'isolate-db': isolateDbRule,
 	lockfile: lockfileRule,
-	's-maxage': sMaxageRule,
-	'json-ld': jsonLdRule,
-	html: htmlRule,
 	barrels: barrelRule,
 	'self-fetch': selfFetchRule,
 	dashes: dashRule,
-	'config-comments': configCommentsRule,
-	'config-js': configJsRule,
 	'source-size': sourceSizeRule,
-	design: designRule,
-	i18n: i18nRule,
-	catalog: catalogRule
+	'config-comments': configCommentsRule,
+	pins: pinsRule,
+	'configs-ts': configsTsRule,
+	'handle-error': handleErrorRule,
+	catalog: catalogRule,
+	'feature-files': featureFilesRule,
+	'outbound-bounds': outboundBoundsRule,
+	'silent-catch': silentCatchRule,
+	'unknown-parsed': unknownParsedRule,
+	'route-logic': routeLogicRule,
+	'field-codes': fieldCodesRule,
+	'spec-mocks': specMocksRule,
+	'workflow-trust': workflowTrustRule
 };

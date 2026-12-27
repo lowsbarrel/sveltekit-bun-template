@@ -1,4 +1,4 @@
-import { type Node, children, isNode, kid, kids, programs, str } from './ast';
+import { type Node, type Report, children, isNode, kid, kids, programs, str } from './ast';
 
 export interface Scope {
 	kind: 'module' | 'function' | 'block' | 'template';
@@ -25,6 +25,14 @@ export interface Analysis {
 	scopeOf: Map<Node, Scope>;
 	declared: Map<Node, Variable>;
 	resolved: Map<Node, Variable>;
+}
+
+export interface Context {
+	source: string;
+	root: Node;
+	parent: WeakMap<Node, Node>;
+	scope: Analysis;
+	report: Report;
 }
 
 const TS_EXPRESSIONS: Record<string, true> = {

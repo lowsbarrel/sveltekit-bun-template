@@ -1,8 +1,4 @@
-import type { RequestHandler } from './$types';
+import { checkHealth } from '@template/core/health/service';
+import { endpoint } from '#lib/server/endpoint.js';
 
-export const GET: RequestHandler = ({ request }) => {
-	return Response.json({
-		status: 'ok',
-		runtime: request.cf ? 'cloudflare' : 'local'
-	});
-};
+export const GET = endpoint(({ health }) => checkHealth(health));

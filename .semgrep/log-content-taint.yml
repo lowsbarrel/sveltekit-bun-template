@@ -1,0 +1,81 @@
+rules:
+  - id: log-content-taint
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      User content (a request body, form field, message or comment text, email, address, file name or path)
+      reaches a log field or span attribute. Logs and traces leave the instance and outlive the data's
+      retention. Log a length, an id or a hash instead.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.json()
+              - pattern: $REQ.formData()
+              - pattern: $REQ.text()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)(.*\.)?(request|req)$
+      - patterns:
+          - pattern-inside: formAction(...)
+          - pattern-either:
+              - pattern: fields
+              - pattern: form
+      - pattern: $X.email
+      - pattern: $X.address
+      - pattern: $X.filename
+      - pattern: $X.fileName
+      - pattern: email
+      - patterns:
+          - pattern-either:
+              - pattern: $M.text
+              - pattern: $M.content
+          - metavariable-regex:
+              metavariable: $M
+              regex: (?i).*(message|msg|reply|comment|post|note|body)s?$
+      - patterns:
+          - pattern-either:
+              - pattern: $F.name
+              - pattern: $F.path
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i).*(file|upload|document|doc|attachment|blob)s?$
+    pattern-sanitizers:
+      - pattern: $X.length
+      - pattern: $X.size
+      - pattern: $X.byteLength
+      - pattern: $X.id
+      - patterns:
+          - pattern: $X.$ID
+          - metavariable-regex:
+              metavariable: $ID
+              regex: .*(Id|_id)$
+      - pattern: hash(...)
+      - pattern: $H.hash(...)
+      - pattern: sha256(...)
+      - pattern: $C.createHash(...).update(...).digest(...)
+      - pattern: Boolean(...)
+      - pattern: Number(...)
+      - pattern: typeof $X
+      - pattern: '!$X'
+      - pattern: $A === $B
+      - pattern: $A !== $B
+      - patterns:
+          - pattern-inside: if (<... $S.has($X) ...>) { ... }
+          - pattern: $X
+      - patterns:
+          - pattern-inside: if (<... $M[$X] !== undefined ...>) { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: log.$LEVEL($EVENT, $FIELDS)
+          - metavariable-regex:
+              metavariable: $LEVEL
+              regex: ^(info|warn|error)$
+          - focus-metavariable: $FIELDS
+      - patterns:
+          - pattern-either:
+              - pattern: $SPAN.setAttribute($KEY, $V)
+              - pattern: $SPAN.setAttributes($V)
+              - pattern: withSpan($NAME, $V, ...)
+          - focus-metavariable: $V

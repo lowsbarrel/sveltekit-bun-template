@@ -2,33 +2,28 @@
 	"version": "2.0.0",
 	"tasks": [
 		{
-			"label": "db: up",
-			"type": "shell",
-			"command": "bun run db:up",
-			"problemMatcher": []
-		},
-		{
-			"label": "dev: web",
+			"label": "dev",
 			"type": "shell",
 			"command": "bun run dev",
 			"problemMatcher": [],
-			"isBackground": true,
-			"options": {
-				"cwd": "${workspaceFolder}/apps/web"
-			}
+			"isBackground": true
 		},
 		{
-			"label": "preview: web (Workers runtime)",
+			"label": "build",
 			"type": "shell",
-			"command": "bun run preview",
+			"command": "bun run build",
 			"problemMatcher": [],
-			"isBackground": true,
-			"options": {
-				"cwd": "${workspaceFolder}/apps/web"
-			}
+			"group": "build"
 		},
 		{
-			"label": "bun: typecheck",
+			"label": "start",
+			"type": "shell",
+			"command": "bun run start",
+			"problemMatcher": [],
+			"isBackground": true
+		},
+		{
+			"label": "typecheck",
 			"type": "shell",
 			"command": "bun run typecheck",
 			"problemMatcher": [],
@@ -38,7 +33,7 @@
 			}
 		},
 		{
-			"label": "bun: test",
+			"label": "test",
 			"type": "shell",
 			"command": "bun run test",
 			"problemMatcher": [],
@@ -48,16 +43,30 @@
 			}
 		},
 		{
-			"label": "bun: lint",
+			"label": "test: e2e",
+			"type": "shell",
+			"command": "bun run test:e2e",
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "lint",
 			"type": "shell",
 			"command": "bun run lint",
 			"problemMatcher": []
 		},
 		{
-			"label": "bun: format",
+			"label": "format",
 			"type": "shell",
 			"command": "bun run format",
 			"problemMatcher": []
+		},
+		{
+			"label": "check: invariants",
+			"type": "shell",
+			"command": "bun run check:invariants",
+			"problemMatcher": [],
+			"group": "test"
 		},
 		{
 			"label": "gate: pre-commit",
