@@ -13,7 +13,7 @@ cheap to prove.
 | Checks and generators     | beside them, in `scripts`         | a temporary repository (`scripts/lib/temp-repo.ts`)    |
 
 `bun run test` runs all but the browser ones, through two Vitest projects: `node` for packages
-and scripts, `web` for the app. `bun run test:e2e` builds the app and starts it on port 4173.
+and scripts, `web` for the app. `bun run test:e2e` builds the app and starts it on port 4273.
 
 ## Rules
 

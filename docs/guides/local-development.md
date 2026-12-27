@@ -42,7 +42,7 @@ browser may see is declared `public: true` and read from `$app/env/public`.
 | `bun run lint`             | Formatting, oxlint with types, the Svelte template rules                                  |
 | `bun run typecheck`        | `bun check`, then `svelte-check` in the app                                               |
 | `bun run test`             | Every spec. One file: `bunx --bun vitest run <file>`                                      |
-| `bun run test:e2e`         | Playwright on the built app. Port 4173                                                    |
+| `bun run test:e2e`         | Playwright on the built app. Port 4273                                                    |
 | `bun run test:mutation`    | Breaks changed lines of core on purpose, to see whether a spec notices                    |
 | `bun run check:invariants` | The rules of the repository, in `scripts/rules.ts`                                        |
 | `bun run check:deps`       | Versions across workspaces, and who may import whom                                       |
