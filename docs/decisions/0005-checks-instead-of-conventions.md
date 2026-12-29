@@ -30,6 +30,5 @@ documentation, so the first exception becomes the pattern.
 
 - Reviews are about the problem, not about the layout.
 - A false alarm costs everyone, so a rule that cries wolf is fixed or removed the same day.
-- Checks take time. Hooks run the fast ones on staged files, CI runs them all, and the heavy
-  ones queue on `scripts/gate-lock.ts` so that parallel work does not exhaust a laptop.
+- Checks take time. Hooks run the fast ones on staged files, CI runs them all.
 - A rule for a mistake nobody has made is not added in advance.

@@ -34,7 +34,7 @@ pre-push:
           - name: typecheck
             run: bun run typecheck
           - name: test
-            run: bun scripts/gate-lock.ts bunx --bun vitest run --changed "$(git rev-parse -q --verify '@{upstream}' || echo origin/HEAD)" --passWithNoTests
+            run: bunx --bun vitest run --changed "$(git rev-parse -q --verify '@{upstream}' || echo origin/HEAD)" --passWithNoTests
     - name: invariants
       run: bun run check:invariants
     - name: deps

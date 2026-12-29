@@ -52,9 +52,6 @@ browser may see is declared `public: true` and read from `$app/env/public`.
 | `bun run catalog`          | Rewrites the catalog in `AGENTS.md` after you change an export                            |
 | `bun run feature:new`      | And `usecase:new`, `adapter:new`, `route:new`: see [adding a feature](adding-features.md) |
 
-The heavy ones wait for each other through `scripts/gate-lock.ts`, so two terminals or several
-agents do not fill the memory. A command that seems to hang at the start is waiting its turn.
-
 ## Hooks
 
 `bun install` installs them with lefthook. Committing formats and checks the staged files and

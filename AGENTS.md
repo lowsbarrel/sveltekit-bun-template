@@ -229,8 +229,7 @@ Steps for the packages are in [adding packages](docs/guides/adding-packages.md).
   [local development](docs/guides/local-development.md).
 - Bun is the only runtime. Tools from `node_modules` run as `bunx --bun <tool>`. Never name
   a package script `check`: `bun check` is the type checker.
-- The heavy scripts queue on `scripts/gate-lock.ts`, so agents working in parallel do not
-  exhaust the machine. Run one spec with `bunx --bun vitest run <file>`.
+- Run one spec with `bunx --bun vitest run <file>`.
 - `bun scripts/check-invariants.ts <rule>` runs one repository rule.
 - After changing an export, `bun run catalog`.
 - After touching a guard or a rule in core, `bun run test:mutation`: it breaks the changed
