@@ -10,6 +10,10 @@ interface Context {
 	report(descriptor: { node: unknown; message: string }): void;
 }
 
+// Bun frees nothing while oxlint calls the rules in one long turn: memory would grow with every file.
+const FILES_PER_COLLECTION = 200;
+let linted = 0;
+
 const applies = ({ files, exclude }: Restriction, path: string): boolean =>
 	(files === undefined || new RegExp(files).test(path)) &&
 	(exclude === undefined || !new RegExp(exclude).test(path));
@@ -17,6 +21,7 @@ const applies = ({ files, exclude }: Restriction, path: string): boolean =>
 const restrictedSyntax = {
 	meta: { schema: false },
 	create: (context: Context) => {
+		if (++linted % FILES_PER_COLLECTION === 0) Bun.gc(true);
 		const path = context.filename.replaceAll('\\', '/');
 		return Object.fromEntries(
 			context.options

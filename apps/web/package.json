@@ -11,7 +11,7 @@
 		"dev": "bunx --bun vite dev",
 		"build": "bunx --bun vite build && mkdir -p build/node_modules/@opentelemetry && cp -RL node_modules/@opentelemetry/api build/node_modules/@opentelemetry/",
 		"start": "bun --env-file=../../.env ./build",
-		"typecheck": "bunx --bun svelte-kit sync && bunx --bun svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+		"typecheck": "bunx --bun svelte-kit sync && SVN_DISABLE_REPLAY=1 TSGO_BIN=../../node_modules/tsrs/bin/tsrs bunx --bun svelte-check-native --external-components --tsconfig ./tsconfig.json --fail-on-warnings",
 		"test:e2e": "bunx --bun playwright test"
 	},
 	"devDependencies": {
@@ -26,7 +26,7 @@
 		"@template/errors": "workspace:*",
 		"@template/ui": "workspace:*",
 		"svelte": "^5.61.1",
-		"svelte-check": "^4.8.1",
+		"svelte-check-native": "^2.1.0",
 		"vite": "^8.4.4",
 		"vitest": "^5.1.2",
 		"zod": "^4.6.7"

@@ -129,7 +129,7 @@ export default {
 	options: {
 		doNotFollow: { path: 'node_modules' },
 		exclude: {
-			path: ['(^|/)\\.svelte-kit/', '(^|/)\\.svelte-check/', '(^|/)build/', '(^|/)dist/']
+			path: ['(^|/)\\.svelte-kit/', '(^|/)build/', '(^|/)dist/']
 		},
 		tsPreCompilationDeps: true,
 		tsConfig: { fileName: 'tsconfig.json' },

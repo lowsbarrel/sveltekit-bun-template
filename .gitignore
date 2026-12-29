@@ -6,7 +6,6 @@ Thumbs.db
 !.env.example
 .dev.vars*
 .svelte-kit/
-.svelte-check/
 build/
 dist/
 test-results/

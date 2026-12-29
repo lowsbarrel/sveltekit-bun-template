@@ -59,6 +59,10 @@ not have these headers. Add them in the proxy if you prerender pages.
 | A workflow with too much power           | `workflow-trust`: explicit permissions, no secret beside repository code, no untrusted text in a shell |
 | Injection into a shell, a log, an answer | Semgrep, with the rules in `.semgrep/`                                                                 |
 
+Semgrep does not scan specs and `e2e/`, and leaves out the Express rules because nothing here uses
+Express. If that changes, drop their `--exclude-rule` lines in `semgrep.yml`. Secrets are still
+looked for everywhere by `check:secrets` and Trivy.
+
 The image runs as a user without privileges, on a base with no shell, and holds only the build
 output.
 

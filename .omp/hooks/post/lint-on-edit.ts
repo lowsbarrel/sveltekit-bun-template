@@ -38,7 +38,7 @@ async function lint(files: string[], cwd: string) {
 		INVARIANTS.flatMap(([where, names]) => (files.some((file) => where.test(file)) ? names : []))
 	);
 	const commands = [
-		...(scripts.length > 0 ? [['bunx', 'oxlint', '--format=unix', ...scripts]] : []),
+		...(scripts.length > 0 ? [['bunx', '--bun', 'oxlint', '--format=unix', ...scripts]] : []),
 		...(svelte.length > 0 ? [['bun', 'scripts/check-svelte.ts', ...svelte]] : []),
 		['bun', 'scripts/check-invariants.ts', ...rules, ...files]
 	];

@@ -40,7 +40,7 @@ browser may see is declared `public: true` and read from `$app/env/public`.
 | `bun run start`            | Runs that build, on port 3000                                                             |
 | `bun run format`           | Formats everything                                                                        |
 | `bun run lint`             | Formatting, oxlint with types, the Svelte template rules                                  |
-| `bun run typecheck`        | `bun check`, then `svelte-check` in the app                                               |
+| `bun run typecheck`        | `bun check`, then `svelte-check-native` in the app                                        |
 | `bun run test`             | Every spec. One file: `bunx --bun vitest run <file>`                                      |
 | `bun run test:e2e`         | Playwright on the built app. Port 4273                                                    |
 | `bun run test:mutation`    | Breaks changed lines of core on purpose, to see whether a spec notices                    |

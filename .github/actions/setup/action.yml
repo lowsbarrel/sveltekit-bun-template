@@ -35,5 +35,5 @@ runs:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
     - if: inputs.playwright == 'true'
-      run: bunx --bun playwright install --with-deps chromium
+      run: bunx --bun playwright install --with-deps --only-shell chromium
       shell: bash

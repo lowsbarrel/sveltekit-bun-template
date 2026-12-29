@@ -8,7 +8,6 @@
 !tsconfig*.json
 **/node_modules
 **/.svelte-kit
-**/.svelte-check
 **/build
 **/test-results
 **/playwright-report

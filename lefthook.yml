@@ -5,7 +5,7 @@ pre-commit:
       run: bun fmt --staged
     - name: oxlint
       glob: '*.{js,ts,svelte}'
-      run: bunx oxlint --deny-warnings --report-unused-disable-directives-severity=error {staged_files}
+      run: bunx --bun oxlint --deny-warnings --report-unused-disable-directives-severity=error {staged_files}
     - name: svelte
       glob: '*.svelte'
       run: bun scripts/check-svelte.ts {staged_files}

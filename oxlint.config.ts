@@ -82,7 +82,7 @@ const HOUSE =
 	'no-console default-param-last no-shadow typescript/consistent-return typescript/consistent-type-exports typescript/consistent-type-imports typescript/no-import-type-side-effects typescript/no-unnecessary-qualifier typescript/no-useless-empty-export typescript/require-array-sort-compare array-callback-return default-case-last guard-for-in logical-assignment-operators no-caller no-constructor-return no-else-return no-eval no-extend-native no-implicit-coercion no-lonely-if no-new-func no-param-reassign no-promise-executor-return no-proto no-return-assign no-script-url no-self-compare no-sequences no-template-curly-in-string no-unneeded-ternary no-unreachable-loop no-useless-call no-useless-computed-key no-useless-concat no-useless-rename no-useless-return no-warning-comments object-shorthand operator-assignment prefer-arrow-callback prefer-exponentiation-operator prefer-numeric-literals prefer-object-has-own prefer-object-spread prefer-template radix symbol-description yoda template/no-undef-init';
 
 const SVELTE_RECOMMENDED =
-	'no-export-load-in-svelte-module-in-kit-pages no-inner-declarations no-svelte-internal no-unnecessary-state-wrap prefer-svelte-reactivity prefer-writable-derived require-event-dispatcher-types';
+	'no-export-load-in-svelte-module-in-kit-pages no-inspect no-unnecessary-state-wrap prefer-svelte-reactivity prefer-writable-derived';
 
 const SVELTE_HOUSE = 'no-conflicting-module-names prefer-derived-over-derived-by';
 
@@ -102,6 +102,10 @@ const STORAGE_GLOBALS = ['localStorage', 'sessionStorage'].map((name) => ({
 }));
 
 const KIT_IMPORTS = [
+	{
+		group: ['svelte/internal', 'svelte/internal/**'],
+		message: 'svelte/internal is private to the compiler and changes without notice.'
+	},
 	{
 		group: ['$lib', '$lib/**'],
 		message: 'src/lib is imported as #lib/*.js (the app package.json subpath import), never $lib.'
@@ -139,8 +143,6 @@ export default defineConfig({
 		...errors(ESLINT_RECOMMENDED),
 		...errors(TS_STRICT_STYLISTIC),
 		...errors(HOUSE),
-		...errors(SVELTE_RECOMMENDED, 'svelte/'),
-		'svelte/no-inspect': 'error',
 		...errors(
 			'oxc/missing-throw oxc/const-comparisons oxc/uninvoked-array-callback unicorn/no-thenable unicorn/no-invalid-remove-event-listener vitest/no-focused-tests vitest/no-disabled-tests'
 		),
@@ -218,6 +220,10 @@ export default defineConfig({
 					.split(' ')
 					.map((rule) => [`typescript/${rule}`, 'off' as const])
 			)
+		},
+		{
+			files: ['**/*.svelte', '**/*.svelte.ts'],
+			rules: errors(SVELTE_RECOMMENDED, 'svelte/')
 		},
 		{
 			files: ['**/*.svelte'],

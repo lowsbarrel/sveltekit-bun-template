@@ -40,6 +40,15 @@ jobs:
           semgrep scan --metrics=off
           --config p/javascript --config p/typescript --config p/nodejs --config p/github-actions --config p/secrets
           --config .semgrep/
+          --exclude '*.spec.ts' --exclude e2e
+          --exclude-rule javascript.express.security.injection.raw-html-format.raw-html-format
+          --exclude-rule javascript.express.security.audit.xss.direct-response-write.direct-response-write
+          --exclude-rule javascript.express.security.audit.express-ssrf.express-ssrf
+          --exclude-rule javascript.express.security.cors-misconfiguration.cors-misconfiguration
+          --exclude-rule javascript.express.security.x-frame-options-misconfiguration.x-frame-options-misconfiguration
+          --exclude-rule javascript.express.security.require-request.require-request
+          --exclude-rule javascript.express.security.audit.express-path-join-resolve-traversal.express-path-join-resolve-traversal
+          --exclude-rule javascript.express.security.audit.express-open-redirect.express-open-redirect
           --sarif-output=semgrep.sarif --json-output=semgrep.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
