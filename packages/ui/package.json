@@ -8,6 +8,6 @@
 		"./*": "./src/*"
 	},
 	"devDependencies": {
-		"@sveltejs/kit": "^3.5.3"
+		"@sveltejs/kit": "^3.7.0"
 	}
 }

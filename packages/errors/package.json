@@ -7,10 +7,10 @@
 		"./*": "./src/*.ts"
 	},
 	"peerDependencies": {
-		"@sveltejs/kit": "^3.5.3"
+		"@sveltejs/kit": "^3.7.0"
 	},
 	"devDependencies": {
-		"@sveltejs/kit": "^3.5.3"
+		"@sveltejs/kit": "^3.7.0"
 	},
 	"dependencies": {
 		"zod": "^4.6.7"
